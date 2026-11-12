@@ -320,10 +320,10 @@ def create_kinetic_text_overlay(
         return img
 
     # -------------------------------------------------------------
-    # STYLE: KALYL HYBRID / VIRAL DUO (Impact/Bebas Anchor + Brush Script Slicer + Serif Subtitle)
-    # Benchmark: @kalylsfilms signature dual-font viral title formula
+    # STYLE: KALYL HYBRID / VIRAL DUO / EDITORIAL DUO
+    # Benchmark: @kalylsfilms & viral social font pairings (Serif/Display + Cursive Script)
     # -------------------------------------------------------------
-    if style in ("kalyl_hybrid", "viral_duo", "street_brush_duo", "hybrid_brush", "kalyl"):
+    if style in ("kalyl_hybrid", "viral_duo", "street_brush_duo", "hybrid_brush", "kalyl", "vintage_duo", "retro_duo", "boutique_duo", "editorial_duo"):
         # Resolve text components
         anc_txt = str(anchor_text).strip() if anchor_text is not None else ""
         scr_txt = str(script_text).strip() if script_text is not None else ""
@@ -334,26 +334,32 @@ def create_kinetic_text_overlay(
         if not scr_txt and len(lines) > 1:
             scr_txt = str(lines[1][0]).strip()
 
-        # If anchor has multiple words and script is empty, split last word into script (e.g. "CONNAUGHT PLACE" -> "CONNAUGHT" + "Place")
+        # If anchor has multiple words and script is empty, split last word into script
         if anc_txt and not scr_txt and len(lines) <= 1:
             words = anc_txt.split()
             if len(words) > 1:
                 anc_txt = " \n".join([" ".join(words[:-1])]).strip()
                 scr_txt = words[-1].capitalize()
 
-        # Resolve colors
-        anc_col = (lines[0][1] if lines else tag_color) or "#FFC700"
-        if is_light_bg and anc_col.upper() in ("#FFFFFF", "#FFF", "#F8FAFC"):
-            anc_col = "#121214"
-
-        scr_col = script_color or (lines[1][1] if len(lines) > 1 else "#FFFFFF")
-        if is_light_bg and scr_col.upper() in ("#FFFFFF", "#FFF", "#F8FAFC") and not anc_col.startswith("#FF"):
-            scr_col = "#FF3B30"
+        # Resolve colors with tailored viral duo presets
+        if style in ("vintage_duo", "editorial_duo"):
+            anc_col = "#7B1818"  # Deep Crimson
+            scr_col = script_color or "#FFF6C5"  # Soft Butter Cream
+        elif style in ("retro_duo", "boutique_duo"):
+            anc_col = "#FFF6C5"  # Soft Butter Cream
+            scr_col = script_color or "#7B1818"  # Deep Crimson
+        else:
+            anc_col = (lines[0][1] if lines else tag_color) or "#FFC700"
+            if is_light_bg and anc_col.upper() in ("#FFFFFF", "#FFF", "#F8FAFC"):
+                anc_col = "#121214"
+            scr_col = script_color or (lines[1][1] if len(lines) > 1 else "#FFFFFF")
+            if is_light_bg and scr_col.upper() in ("#FFFFFF", "#FFF", "#F8FAFC") and not anc_col.startswith("#FF"):
+                scr_col = "#FF3B30"
 
         anc_y_ratio = anchor_y_ratio if anchor_y_ratio is not None else (center_y_ratio if center_y_ratio != 0.48 else (0.36 if sub_txt else 0.48))
         sub_y_ratio = subtitle_y_ratio if subtitle_y_ratio is not None else 0.80
 
-        # Silky Background Scrim (Transparent gradient preserving video luminous details)
+        # Silky Background Scrim
         scrim_img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
         sdraw = ImageDraw.Draw(scrim_img)
 
@@ -380,7 +386,8 @@ def create_kinetic_text_overlay(
         base_tag_sz = int(14 * scale)
         base_sub_sz = int(18 * scale)
 
-        f_anchor = get_kinetic_font(base_anchor_sz, font_family="bebas")
+        anchor_ff = "serif" if style == "vintage_duo" else ("impact" if style == "retro_duo" else "bebas")
+        f_anchor = get_kinetic_font(base_anchor_sz, font_family=anchor_ff)
         f_script = get_kinetic_font(base_script_sz, font_family=script_font)
         f_tag = get_kinetic_font(base_tag_sz, font_family="tag_regular")
         f_sub = get_kinetic_font(base_sub_sz, font_family="serif")

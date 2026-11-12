@@ -31,9 +31,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Adarsha-Shah/HeroTake"
-Repository = "https://github.com/Adarsha-Shah/HeroTake.git"
-Issues = "https://github.com/Adarsha-Shah/HeroTake/issues"
+Homepage = "https://github.com/AdarshaShah/HeroTake"
+Repository = "https://github.com/AdarshaShah/HeroTake.git"
+Issues = "https://github.com/AdarshaShah/HeroTake/issues"
 
 [project.scripts]
 herotake = "herotake.cli:main"

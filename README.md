@@ -2,7 +2,7 @@
 
 > **The Autonomous AI Video Directorial Suite**: Lightning-fast offline take perception, 1-shot rough cut assembly in **CutWire Drift**, and strictly gated cinema conform in **DaVinci Resolve**.
 
-[![Release](https://img.shields.io/badge/release-v0.1-blue.svg)](https://github.com/Adarsha-Shah/HeroTake/releases)
+[![Release](https://img.shields.io/badge/release-v0.1-blue.svg)](https://github.com/AdarshaShah/HeroTake/releases)
 [![Python](https://img.shields.io/badge/python-3.10+-brightgreen.svg)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![NLE](https://img.shields.io/badge/NLE-CutWire%20Drift%20%7C%20DaVinci%20Resolve-orange.svg)](https://blackmagicdesign.com)
@@ -101,7 +101,7 @@ flowchart TD
 
 ### 1. Clone & Install
 ```bash
-git clone https://github.com/Adarsha-Shah/HeroTake.git
+git clone https://github.com/AdarshaShah/HeroTake.git
 cd HeroTake
 pip install -e .
 ```
