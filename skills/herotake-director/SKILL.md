@@ -89,6 +89,40 @@ Never clutter the primary chat with hundreds of lines of color transformation ma
 
 ---
 
+## 🎨 Two-Tier Kinetic Overlay Architecture
+
+HeroTake enforces a specialized two-tier visual hierarchy for screen titles:
+
+1. **Tier 1 (Important Overlays — Hero Opening Hook & Landmark Climax)**:
+   - **Approach 1 (AI Bespoke Title Generator)**: For the opening hook (Cut 1) and key narrative reveals, generate an AI image brief for an illustrated sticker title on pitch black (e.g. elegant cursive script header + bold forward-slanted modern sans, flanked by thematic 3D icons like chopsticks & Japanese fan for dining, or red heart map pin & earthen kulhad chai for travel).
+   - HeroTake's `convert_black_bg_to_alpha` automatically strips the black background into a 32-bit transparent PNG, preserving warm neon bloom and soft edge roll-off.
+   - If running fully offline or procedurally, it renders the built-in `creative_glow` style (calligraphic script header + curved swoosh underline + warm neon bloom + sparkle star accents).
+
+2. **Tier 2 (Rest of Overlays — Context, Subtitles, Location & Step Badges)**:
+   - **Approach 2 (Procedural Multi-Layer Compositor)**: For all secondary cuts, context callouts, recipe step timers, and location tags, HeroTake renders fast (<30ms), clean, content-adaptive cards with subtle drop shadows and strict safe-zone alignment.
+
+3. **Signature Font Combinations & Typography Hierarchy**:
+   HeroTake supports 4 signature font pairings for viral short-form retention, while retaining all historical classic fonts:
+
+   | Combination Key | Anchor Font | Script Accent Font | Harmonic Aesthetic & Vibe |
+   | :--- | :--- | :--- | :--- |
+   | `dreamer_engagement` | **Dreamer** | *Engagement* | Modern clean display anchor + flowing romantic script. Ideal for aesthetic cafes, lifestyle vlogs & couple dates. |
+   | `syne_kith` | **Syne** | *Kith* | Avant-garde wide geometric sans + warm signature brush script. Perfect for boutique architecture & rooftop sunsets. |
+   | `lavonia_collidge` | **Collidge** | *Lavonia* | High-contrast editorial display + chic luxury calligraphic accent. Tuned for artisanal food & luxury styling. |
+   | `nigelina_newicon` | **Nigelina** | *New Icon Script* | Refined artistic display serif + dynamic street marker script. High energy for night markets & local street food. |
+
+   **Historical Classics Retained**:
+   - `bebas_kaushan`: Bebas Neue + Kaushan Script (high-energy viral punch)
+   - `impact_rocksalt`: Impact + Rock Salt (gritty street-food hook)
+   - `bahnschrift_georgia`: Bahnschrift + Georgia (documentary & tech elegance)
+   - `bebas_marker`: Bebas Neue + Permanent Marker (bold cinematic action)
+   - Individual fonts: `BebasNeue`, `KaushanScript`, `Impact`, `RockSalt`, `PermanentMarker`, `SedgwickAve`, `Bahnschrift`, `Segoe UI`, `Georgia`.
+
+   **Graceful Offline Fallbacks**:
+   HeroTake never fails on missing font files. It prioritizes direct custom `.ttf`/`.otf` files in `herotake/fonts/` or Windows system fonts, and automatically maps to visual harmonic fallbacks (`Dreamer` $\to$ `Bahnschrift`, `Engagement` $\to$ `KaushanScript`, `Syne` $\to$ `Bahnschrift`/`Arial Black`, `Collidge` $\to$ `Impact`/`Georgia`).
+
+---
+
 ## 🛠️ Drift MCP Operational Recipes
 
 When communicating with the `drift` MCP server:

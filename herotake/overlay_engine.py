@@ -1,4 +1,5 @@
 ﻿import os
+import glob
 import math
 import json
 import subprocess
@@ -17,29 +18,253 @@ except ImportError:
 
 FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
+# ==============================================================================
+# SIGNATURE FONT COMBINATIONS & HISTORICAL TAXONOMY
+# ==============================================================================
+
+FONT_COMBINATIONS = {
+    # 1. Dreamer + Engagement (Modern Clean Display + Flowing Romantic Script)
+    "dreamer_engagement": {
+        "name": "Dreamer + Engagement",
+        "anchor": "Dreamer",
+        "script": "Engagement",
+        "anchor_fallback": "bahnschrift",
+        "script_fallback": "kaushan",
+        "description": "Modern clean display anchor paired with elegant flowing script"
+    },
+    # 2. Syne + Kith (Avant-Garde Wide Sans + Warm Signature Script)
+    "syne_kith": {
+        "name": "Syne + Kith",
+        "anchor": "Syne",
+        "script": "Kith",
+        "anchor_fallback": "modern",
+        "script_fallback": "script",
+        "description": "Bold wide architectural sans paired with expressive brush script"
+    },
+    # 3. Lavonia + Collidge (High-End Luxury Script/Serif + Editorial Title Serif)
+    "lavonia_collidge": {
+        "name": "Lavonia + Collidge",
+        "anchor": "Collidge",
+        "script": "Lavonia",
+        "anchor_fallback": "impact",
+        "script_fallback": "script",
+        "description": "Editorial fashion & food duo: luxury headline with chic calligraphic accent"
+    },
+    # 4. Nigelina + New Icon Script (Artistic Elegant Display + Dynamic Marker Script)
+    "nigelina_newicon": {
+        "name": "Nigelina + New Icon Script",
+        "anchor": "Nigelina",
+        "script": "New Icon Script",
+        "anchor_fallback": "serif",
+        "script_fallback": "marker",
+        "description": "Artistic boutique duo: refined serif base with dynamic hand-drawn brush script"
+    },
+    # Historical Classics Retained:
+    "bebas_kaushan": {
+        "name": "Bebas Neue + Kaushan Script",
+        "anchor": "BebasNeue",
+        "script": "KaushanScript",
+        "anchor_fallback": "bebas",
+        "script_fallback": "kaushan",
+        "description": "Original viral high-energy food/travel short combo"
+    },
+    "impact_rocksalt": {
+        "name": "Impact + Rock Salt",
+        "anchor": "Impact",
+        "script": "RockSalt",
+        "anchor_fallback": "impact",
+        "script_fallback": "rocksalt",
+        "description": "Street-food & gritty high-velocity hook combo"
+    },
+    "bahnschrift_georgia": {
+        "name": "Bahnschrift + Georgia",
+        "anchor": "Bahnschrift",
+        "script": "Georgia",
+        "anchor_fallback": "modern",
+        "script_fallback": "serif",
+        "description": "Clean modern tech & documentary editorial combo"
+    },
+    "bebas_marker": {
+        "name": "Bebas Neue + Permanent Marker",
+        "anchor": "BebasNeue",
+        "script": "PermanentMarker",
+        "anchor_fallback": "bebas",
+        "script_fallback": "marker",
+        "description": "Bold cinematic street action combo"
+    }
+}
+
+HISTORICAL_FONTS = [
+    "BebasNeue",
+    "KaushanScript",
+    "Impact",
+    "RockSalt",
+    "PermanentMarker",
+    "SedgwickAve",
+    "Bahnschrift",
+    "Segoe UI",
+    "Georgia"
+]
+
+ALL_SIGNATURE_FONTS = [
+    "Dreamer",
+    "Engagement",
+    "Syne",
+    "Kith",
+    "Lavonia",
+    "Collidge",
+    "Nigelina",
+    "New Icon Script",
+    *HISTORICAL_FONTS
+]
+
+def resolve_font_pair(font_combo=None, anchor=None, script=None):
+    """
+    Resolves the anchor font and script font based on font_combo slug or direct overrides.
+    Returns: (anchor_font_name, script_font_name, combo_info)
+    """
+    if font_combo:
+        fc_norm = str(font_combo).lower().replace(" ", "").replace("+", "_").replace("-", "_")
+        for key, val in FONT_COMBINATIONS.items():
+            k_norm = key.lower().replace(" ", "").replace("+", "_").replace("-", "_")
+            if fc_norm == k_norm or fc_norm in k_norm or k_norm in fc_norm:
+                return (anchor or val["anchor"], script or val["script"], val)
+    return (anchor or "impact", script or "brush", None)
+
 def get_kinetic_font(size=70, font_family="modern"):
     """
-    Loads high-quality modern editorial fonts (Bebas Neue, Impact, Kaushan Script, Rock Salt, Permanent Marker, Georgia, Bahnschrift, Segoe UI).
+    Loads high-quality modern editorial fonts.
     Supports:
-      - 'bebas', 'condensed', 'anchor': Ultra-tall heavy sans for viral titles
-      - 'script', 'brush', 'slicer', 'kaushan': Expressive handwritten brush & script fonts
-      - 'rocksalt', 'street': Street-style raw dry-brush font
-      - 'marker', 'permanentmarker': Sharp chiseled marker font
-      - 'serif', 'heritage', 'subtitle': Classical elegant serif (Georgia)
-      - 'impact': Heavy block sans
-      - 'modern', 'cinematic': Clean sans (Bahnschrift, Segoe UI Semibold)
+      1. Direct file paths (e.g. 'C:/fonts/MyFont.ttf', 'fonts/Custom.otf')
+      2. Specific font names (Dreamer, Engagement, Syne, Kith, Lavonia, Collidge, Nigelina, New Icon Script, etc.)
+      3. Historical & built-in styles:
+         - 'bebas', 'condensed', 'anchor': Ultra-tall heavy sans for viral titles
+         - 'script', 'brush', 'slicer', 'kaushan': Expressive handwritten brush & script fonts
+         - 'rocksalt', 'street': Street-style raw dry-brush font
+         - 'marker', 'permanentmarker': Sharp chiseled marker font
+         - 'serif', 'heritage', 'subtitle': Classical elegant serif (Georgia)
+         - 'impact': Heavy block sans
+         - 'modern', 'cinematic': Clean sans (Bahnschrift, Segoe UI Semibold)
     """
     size = int(max(10, size))
-    ff_lower = str(font_family).lower()
+    ff_str = str(font_family).strip()
+    ff_lower = ff_str.lower()
 
-    if ff_lower in ("bebas", "condensed", "anchor"):
+    # 1. Direct file path check
+    if os.path.isfile(ff_str):
+        try:
+            return ImageFont.truetype(ff_str, size)
+        except Exception:
+            pass
+
+    # 2. Check bundled fonts directory (exact or with extensions)
+    for ext in ("", ".ttf", ".otf", "-Regular.ttf", "-Bold.ttf"):
+        cand = os.path.join(FONTS_DIR, ff_str + ext)
+        if os.path.isfile(cand):
+            try:
+                return ImageFont.truetype(cand, size)
+            except Exception:
+                pass
+
+    # 3. Direct font name check via Pillow system font resolver
+    try:
+        return ImageFont.truetype(ff_str, size)
+    except Exception:
+        pass
+
+    # 4. Search OS Fonts Directory for font name matches
+    win_fonts = r"C:\Windows\Fonts"
+    if os.path.exists(win_fonts) and ff_lower not in ("modern", "cinematic", "default", "tag_regular"):
+        search_pattern = f"*{ff_lower}*"
+        matches = glob.glob(os.path.join(win_fonts, search_pattern + ".ttf")) + \
+                  glob.glob(os.path.join(win_fonts, search_pattern + ".otf"))
+        if matches:
+            for m in matches:
+                try:
+                    return ImageFont.truetype(m, size)
+                except Exception:
+                    continue
+
+    # 5. Specific Signature Fonts & Harmonic Visual Fallbacks
+    if ff_lower in ("dreamer", "dreamer-regular", "dreamer-bold"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Dreamer-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Dreamer.ttf"),
+            os.path.join(FONTS_DIR, "Dreamer-Bold.ttf"),
+            r"C:\Windows\Fonts\bahnschrift.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            r"C:\Windows\Fonts\segoeuib.ttf",
+            os.path.join(FONTS_DIR, "BebasNeue-Regular.ttf")
+        ]
+    elif ff_lower in ("engagement", "engagement-regular"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Engagement-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Engagement.ttf"),
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
+            r"C:\Windows\Fonts\segoescb.ttf",
+            r"C:\Windows\Fonts\segoesc.ttf",
+            r"C:\Windows\Fonts\Inkfree.ttf"
+        ]
+    elif ff_lower in ("syne", "syne-regular", "syne-bold", "syne-extrabold"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Syne-Bold.ttf"),
+            os.path.join(FONTS_DIR, "Syne-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Syne.ttf"),
+            r"C:\Windows\Fonts\bahnschrift.ttf",
+            r"C:\Windows\Fonts\ariblk.ttf",
+            r"C:\Windows\Fonts\trebucbd.ttf"
+        ]
+    elif ff_lower in ("kith", "kith-regular"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Kith-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Kith.ttf"),
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
+            os.path.join(FONTS_DIR, "RockSalt-Regular.ttf"),
+            r"C:\Windows\Fonts\Inkfree.ttf"
+        ]
+    elif ff_lower in ("lavonia", "lavonia-regular"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Lavonia-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Lavonia.ttf"),
+            r"C:\Windows\Fonts\georgiab.ttf",
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
+            r"C:\Windows\Fonts\segoescb.ttf"
+        ]
+    elif ff_lower in ("collidge", "collidge-regular", "collidge-bold"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Collidge-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Collidge.ttf"),
+            r"C:\Windows\Fonts\impact.ttf",
+            r"C:\Windows\Fonts\georgiab.ttf",
+            r"C:\Windows\Fonts\ariblk.ttf",
+            os.path.join(FONTS_DIR, "BebasNeue-Regular.ttf")
+        ]
+    elif ff_lower in ("nigelina", "nigelina-regular"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Nigelina-Regular.ttf"),
+            os.path.join(FONTS_DIR, "Nigelina.ttf"),
+            r"C:\Windows\Fonts\georgiab.ttf",
+            r"C:\Windows\Fonts\Caladea-Bold.ttf",
+            r"C:\Windows\Fonts\bahnschrift.ttf"
+        ]
+    elif ff_lower in ("new icon script", "newicon", "newiconscript", "new-icon-script"):
+        candidates = [
+            os.path.join(FONTS_DIR, "NewIconScript-Regular.ttf"),
+            os.path.join(FONTS_DIR, "NewIconScript.ttf"),
+            os.path.join(FONTS_DIR, "PermanentMarker-Regular.ttf"),
+            os.path.join(FONTS_DIR, "RockSalt-Regular.ttf"),
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
+            os.path.join(FONTS_DIR, "SedgwickAve-Regular.ttf")
+        ]
+    # Historical Built-in Presets Retained:
+    elif ff_lower in ("bebas", "bebasneue", "condensed", "anchor"):
         candidates = [
             os.path.join(FONTS_DIR, "BebasNeue-Regular.ttf"),
             r"C:\Windows\Fonts\impact.ttf",
             r"C:\Windows\Fonts\ariblk.ttf",
             r"C:\Windows\Fonts\bahnschrift.ttf"
         ]
-    elif ff_lower in ("script", "brush", "slicer", "kaushan"):
+    elif ff_lower in ("script", "brush", "slicer", "kaushan", "kaushanscript"):
         candidates = [
             os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
             os.path.join(FONTS_DIR, "RockSalt-Regular.ttf"),
@@ -62,14 +287,19 @@ def get_kinetic_font(size=70, font_family="modern"):
             os.path.join(FONTS_DIR, "RockSalt-Regular.ttf"),
             os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf")
         ]
-    elif ff_lower in ("serif", "heritage", "subtitle"):
+    elif ff_lower in ("sedgwick", "sedgwickave"):
+        candidates = [
+            os.path.join(FONTS_DIR, "SedgwickAve-Regular.ttf"),
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf")
+        ]
+    elif ff_lower in ("serif", "heritage", "subtitle", "georgia"):
         candidates = [
             r"C:\Windows\Fonts\georgiab.ttf",
             r"C:\Windows\Fonts\georgia.ttf",
             "georgiab.ttf",
             "georgia.ttf"
         ]
-    elif ff_lower in ("tag", "tag_regular", "regular", "non_bold", "clean", "location"):
+    elif ff_lower in ("tag", "tag_regular", "regular", "non_bold", "clean", "location", "segoe"):
         candidates = [
             r"C:\Windows\Fonts\segoeui.ttf",
             r"C:\Windows\Fonts\arial.ttf",
@@ -89,25 +319,85 @@ def get_kinetic_font(size=70, font_family="modern"):
             r"C:\Windows\Fonts\trebucbd.ttf",
             r"C:\Windows\Fonts\arialbd.ttf",
             r"C:\Windows\Fonts\seguisb.ttf",
+            os.path.join(FONTS_DIR, "BebasNeue-Regular.ttf"),
             "bahnschrift.ttf",
             "segoeuib.ttf",
-            "trebucbd.ttf",
             "arialbd.ttf"
         ]
+
     for fn in candidates:
         if os.path.exists(fn):
             try:
-                return ImageFont.truetype(fn, int(size))
+                return ImageFont.truetype(fn, size)
             except Exception:
                 pass
         try:
-            return ImageFont.truetype(os.path.basename(fn), int(size))
+            return ImageFont.truetype(os.path.basename(fn), size)
         except Exception:
             continue
+
     try:
         return ImageFont.load_default()
     except Exception:
         return None
+
+def convert_black_bg_to_alpha(image_input, output_png_path=None, black_threshold=12, soft_threshold=65):
+    """
+    APPROACH 1 ENGINE: Converts an AI-generated title/sticker image on a black background
+    into a pristine 32-bit transparent RGBA PNG.
+    - Preserves warm ambient neon glow and soft edge roll-off
+    - Un-premultiplies black luminance to prevent dark edge fringing
+    - Outputs transparent RGBA PNG suitable for CutWire Drift and DaVinci Resolve
+    """
+    if isinstance(image_input, str):
+        img = Image.open(image_input).convert("RGB")
+    else:
+        img = image_input.convert("RGB")
+
+    arr = np.array(img, dtype=np.float32)
+    max_c = np.max(arr, axis=2)
+
+    alpha = np.zeros_like(max_c)
+    mask_high = max_c >= soft_threshold
+    mask_mid = (max_c >= black_threshold) & (max_c < soft_threshold)
+
+    alpha[mask_high] = 255.0
+    alpha[mask_mid] = 255.0 * ((max_c[mask_mid] - black_threshold) / max(1.0, float(soft_threshold - black_threshold)))
+
+    alpha_norm = np.maximum(alpha / 255.0, 1e-4)[:, :, np.newaxis]
+    unpremult = np.clip(arr / alpha_norm, 0, 255)
+
+    rgba = np.dstack([unpremult.astype(np.uint8), alpha.astype(np.uint8)])
+    result_img = Image.fromarray(rgba, "RGBA")
+
+    if output_png_path:
+        os.makedirs(os.path.dirname(os.path.abspath(output_png_path)), exist_ok=True)
+        result_img.save(output_png_path, "PNG")
+
+    return result_img
+
+def generate_ai_bespoke_overlay_brief(header_text, title_text, theme="lifestyle", channel="disha"):
+    """
+    APPROACH 1 BRIEF GENERATOR: Builds the exact AI image generation prompt for the
+    Hero Hook Title sticker.
+    """
+    theme_lower = str(theme).lower()
+    if "food" in theme_lower or "culinary" in theme_lower or "chop" in str(channel).lower():
+        thematic_props = "wooden chopsticks on the left, Asian paper lantern and decorative red cherry blossom folding fan on the right, golden sparkle glints"
+    elif "travel" in theme_lower or "road" in theme_lower or "disha" in str(channel).lower():
+        thematic_props = "3D glossy red location map pin on the right, steaming earthen kulhad chai cup and mountain silhouette on the left, golden sparkle glints"
+    else:
+        thematic_props = "3D glossy location heart pin, festive decorative lanterns, elegant flourishes, golden sparkle glints"
+
+    prompt = (
+        f"Graphic design sticker title logo on solid pure pitch-black background: "
+        f"elegant cursive script header '{header_text}' with curved calligraphic swoosh underline, "
+        f"stacked directly above bold heavy forward-slanted modern sans title '{title_text}'. "
+        f"Flanked by {thematic_props}. "
+        f"Soft warm ambient neon glow (#FFE8D6) around all lettering, crisp pure white text fill, "
+        f"scattered 4-point golden star sparkles, premium die-cut sticker aesthetic, 8k resolution, centered framing, high contrast, isolated."
+    )
+    return prompt
 
 def analyze_frame_luminance(image, sample_box=None):
     """
@@ -157,19 +447,28 @@ def create_kinetic_text_overlay(
     script_font="brush",
     tilt_degrees=-7.0,
     anchor_y_ratio=None,
-    subtitle_y_ratio=None
+    subtitle_y_ratio=None,
+    font_combo=None
 ):
     """
     Renders modern, content-adaptive branded kinetic overlays with transparent alpha.
     Styles:
       - 'kalyl_hybrid' / 'viral_duo' / 'street_brush_duo': Dual-font viral title formula (Impact/Bebas
         bold anchor + expressive brush script slicer + elegant Georgia serif narration subtitle).
+      - 'creative_glow': Radiant warm ambient neon bloom title duo with curved swoosh and sparkle stars.
       - 'floating_cinematic' (Default for Disha): Clean editorial typography (Bahnschrift/Segoe)
         floating over a silky soft scrim with multi-layer drop shadow. Zero opaque boxes.
       - 'frosted_glass': Modern semi-transparent card with subtle 1px border.
       - 'card': Classic rounded container plate.
       - 'none': Pure transparent canvas (no overlay graphics).
     """
+    if font_combo:
+        resolved_anc, resolved_scr, _ = resolve_font_pair(font_combo, anchor=font_family, script=script_font)
+        if not font_family or font_family in ("impact", "modern", "bebas"):
+            font_family = resolved_anc
+        if not script_font or script_font in ("brush", "kaushan", "script"):
+            script_font = resolved_scr
+
     scale = canvas_w / 720.0
     img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     if not lines or style == "none":
@@ -386,7 +685,7 @@ def create_kinetic_text_overlay(
         base_tag_sz = int(14 * scale)
         base_sub_sz = int(18 * scale)
 
-        anchor_ff = "serif" if style == "vintage_duo" else ("impact" if style == "retro_duo" else "bebas")
+        anchor_ff = font_family or ("serif" if style == "vintage_duo" else ("impact" if style == "retro_duo" else "bebas"))
         f_anchor = get_kinetic_font(base_anchor_sz, font_family=anchor_ff)
         f_script = get_kinetic_font(base_script_sz, font_family=script_font)
         f_tag = get_kinetic_font(base_tag_sz, font_family="tag_regular")
@@ -422,7 +721,7 @@ def create_kinetic_text_overlay(
             max_anc_w = canvas_w * 0.82
             cur_anc_sz = base_anchor_sz
             for _ in range(5):
-                f_anchor = get_kinetic_font(cur_anc_sz, font_family="bebas")
+                f_anchor = get_kinetic_font(cur_anc_sz, font_family=anchor_ff)
                 try:
                     ab = f_anchor.getbbox(anchor_clean)
                     aw, ah = ab[2] - ab[0], ab[3] - ab[1]
@@ -573,6 +872,124 @@ def create_kinetic_text_overlay(
                 os.replace(tmp_path, output_png_path)
             except Exception:
                 img.save(output_png_path, "PNG")
+
+        return img
+
+    # -------------------------------------------------------------
+    # STYLE: CREATIVE GLOW / HERO GLOW (Approach 2 Procedural Engine)
+    # Dual-contrast Script + Slanted Heavy Sans + Warm Neon Bloom
+    # + Curved Swoosh Underline + Sparkle Stars & Thematic Accents
+    # -------------------------------------------------------------
+    if style in ("creative_glow", "hero_glow", "glow_sticker"):
+        header_clean = str(script_text or (lines[0][0] if lines else "DISCOVER")).strip()
+        title_clean = str(anchor_text or (lines[1][0] if len(lines) > 1 else (lines[0][0] if lines else "HIGHLIGHT"))).strip().upper()
+        if len(lines) == 1 and not script_text and not anchor_text:
+            words = lines[0][0].split()
+            if len(words) > 2:
+                header_clean = " ".join(words[:-2])
+                title_clean = " ".join(words[-2:]).upper()
+
+        center_y = int(canvas_h * (center_y_ratio or 0.48))
+
+        f_header_sz = int(48 * scale)
+        f_title_sz = int(88 * scale)
+
+        f_header = get_kinetic_font(f_header_sz, font_family=script_font or "kaushan")
+        f_title = get_kinetic_font(f_title_sz, font_family=font_family or "impact")
+
+        max_title_w = int(canvas_w * 0.78)
+        try:
+            tb = f_title.getbbox(title_clean)
+            tw, th = tb[2] - tb[0], tb[3] - tb[1]
+        except Exception:
+            tw, th = int(len(title_clean) * f_title_sz * 0.5), f_title_sz
+            tb = (0, 0, tw, th)
+
+        if tw > max_title_w and f_title_sz > 30:
+            f_title_sz = int(f_title_sz * (max_title_w / float(tw)))
+            f_title = get_kinetic_font(f_title_sz, font_family=font_family or "impact")
+            tb = f_title.getbbox(title_clean)
+            tw, th = tb[2] - tb[0], tb[3] - tb[1]
+
+        max_hdr_w = int(canvas_w * 0.75)
+        try:
+            hb = f_header.getbbox(header_clean)
+            hw, hh = hb[2] - hb[0], hb[3] - hb[1]
+        except Exception:
+            hw, hh = int(len(header_clean) * f_header_sz * 0.5), f_header_sz
+            hb = (0, 0, hw, hh)
+
+        if hw > max_hdr_w and f_header_sz > 24:
+            f_header_sz = int(f_header_sz * (max_hdr_w / float(hw)))
+            f_header = get_kinetic_font(f_header_sz, font_family=script_font or "kaushan")
+            hb = f_header.getbbox(header_clean)
+            hw, hh = hb[2] - hb[0], hb[3] - hb[1]
+
+        gap = int(12 * scale)
+        total_block_h = hh + gap + th
+        top_y = center_y - total_block_h // 2
+
+        hx = (canvas_w - hw) // 2 - hb[0]
+        hy = top_y - hb[1]
+
+        tx = (canvas_w - tw) // 2 - tb[0]
+        ty = top_y + hh + gap - tb[1]
+
+        # 1. Warm Ambient Glow / Bloom Layer
+        glow_canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        gdraw = ImageDraw.Draw(glow_canvas)
+        glow_col = (255, 232, 214, 220)
+
+        gdraw.text((hx, hy), header_clean, font=f_header, fill=glow_col)
+        gdraw.text((tx, ty), title_clean, font=f_title, fill=glow_col)
+
+        swoosh_y = hy + hb[1] + hh + int(4 * scale)
+        swoosh_x1 = max(int(20 * scale), hx + hb[0])
+        swoosh_x2 = min(canvas_w - int(20 * scale), hx + hb[0] + hw + int(10 * scale))
+        gdraw.arc([swoosh_x1, swoosh_y - int(8 * scale), swoosh_x2, swoosh_y + int(14 * scale)], start=10, end=170, fill=glow_col, width=int(5 * scale))
+
+        glow_soft = glow_canvas.filter(ImageFilter.GaussianBlur(radius=int(12 * scale)))
+        glow_tight = glow_canvas.filter(ImageFilter.GaussianBlur(radius=int(4 * scale)))
+
+        # 2. Dark Outline Separation Layer
+        outline_canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        odraw = ImageDraw.Draw(outline_canvas)
+        outline_w = int(max(2, 3 * scale))
+        out_col = (15, 15, 18, 240)
+
+        for dx in range(-outline_w, outline_w + 1):
+            for dy in range(-outline_w, outline_w + 1):
+                if dx * dx + dy * dy <= outline_w * outline_w:
+                    odraw.text((hx + dx, hy + dy), header_clean, font=f_header, fill=out_col)
+                    odraw.text((tx + dx, ty + dy), title_clean, font=f_title, fill=out_col)
+
+        # 3. Main Pure White Crisp Fill Layer
+        fill_canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        fdraw = ImageDraw.Draw(fill_canvas)
+        fdraw.text((hx, hy), header_clean, font=f_header, fill=(255, 255, 255, 255))
+        fdraw.text((tx, ty), title_clean, font=f_title, fill=(255, 255, 255, 255))
+        fdraw.arc([swoosh_x1, swoosh_y - int(8 * scale), swoosh_x2, swoosh_y + int(14 * scale)], start=10, end=170, fill=(255, 255, 255, 255), width=int(2.5 * scale))
+
+        # 4. Golden Sparkle Stars (✦)
+        accents_canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        adraw = ImageDraw.Draw(accents_canvas)
+        star_font = get_kinetic_font(int(24 * scale), font_family="modern")
+        gold_col = (255, 200, 59, 255)
+
+        adraw.text((hx - int(32 * scale), hy + int(8 * scale)), "✦", font=star_font, fill=gold_col)
+        adraw.text((hx + hw + int(12 * scale), hy - int(6 * scale)), "✦", font=star_font, fill=gold_col)
+        adraw.text((tx + tw + int(16 * scale), ty + int(th * 0.4)), "✦", font=star_font, fill=gold_col)
+
+        # Composite layers
+        img = Image.alpha_composite(img, glow_soft)
+        img = Image.alpha_composite(img, glow_tight)
+        img = Image.alpha_composite(img, outline_canvas)
+        img = Image.alpha_composite(img, fill_canvas)
+        img = Image.alpha_composite(img, accents_canvas)
+
+        if output_png_path:
+            os.makedirs(os.path.dirname(os.path.abspath(output_png_path)), exist_ok=True)
+            img.save(output_png_path, "PNG")
 
         return img
 
@@ -940,12 +1357,7 @@ def generate_project_overlays(
         
         custom_fs = ov_custom.get('font_size')
         active_font_size = int(custom_fs * scale) if custom_fs else int(44 * scale)
-        
-        # Style determination: segment override > plan override > Durga Puja card default
-        active_style = ov_custom.get('style') or plan_style or "card"
-        custom_font_family = ov_custom.get('font_family') or ("impact" if active_style in ("card", "durgapuja", "frosted_glass") else "modern")
 
-        # Extract Kalyl hybrid duo and background properties
         anchor_val = ov_custom.get('anchor')
         script_val = ov_custom.get('script')
         sub_text_val = ov_custom.get('subtitle') or seg.get('suggested_voiceover')
@@ -953,30 +1365,55 @@ def generate_project_overlays(
         script_font_val = ov_custom.get('script_font') or "brush"
         tilt_val = ov_custom.get('tilt', -7.0)
         show_bg_val = ov_custom.get('show_background', False)
+        font_combo_val = ov_custom.get('font_combo') or plan.get('font_combo') or plan.get('font_combination')
+        
+        # Two-Tier Strategy:
+        # Tier 1 (Approach 1): Important Overlays (Hero Hook / Climax / Landmark) -> AI Bespoke / Creative Glow
+        # Tier 2 (Approach 2): Rest of Overlays -> Clean Procedural Multi-Layer Compositor
+        is_important = (idx == 0 or seg.get('is_hero', False) or seg.get('importance') == 'high' or any(k in role_str for k in ('hook', 'climax', 'hero', 'title')))
+        
+        hdr_txt = script_val or (lines[0][0] if lines else "DISCOVER")
+        ttl_txt = anchor_val or (lines[1][0] if len(lines) > 1 else (lines[0][0] if lines else "HIGHLIGHT"))
+        ai_brief = generate_ai_bespoke_overlay_brief(hdr_txt, ttl_txt, theme=seg.get('theme', 'lifestyle'), channel=channel) if is_important else None
 
-        # Render transparent kinetic overlay PNG
-        overlay_img = create_kinetic_text_overlay(
-            lines,
-            canvas_w=canvas_w,
-            canvas_h=canvas_h,
-            font_size=active_font_size,
-            center_y_ratio=target_y_ratio,
-            is_light_bg=is_light_bg,
-            tag_badge=tag if tag else None,
-            tag_color=accent_hex,
-            channel=channel,
-            variant=variant,
-            style=active_style,
-            font_family=custom_font_family,
-            show_background=show_bg_val,
-            output_png_path=filepath,
-            anchor_text=anchor_val,
-            script_text=script_val,
-            subtitle_text=sub_text_val,
-            script_color=script_col_val,
-            script_font=script_font_val,
-            tilt_degrees=tilt_val
-        )
+        if is_important:
+            overlay_tier = "tier1_hero_ai"
+            active_style = ov_custom.get('style') or plan_style or "creative_glow"
+            custom_font_family = ov_custom.get('font_family') or "impact"
+        else:
+            overlay_tier = "tier2_procedural"
+            active_style = ov_custom.get('style') or plan_style or "card"
+            custom_font_family = ov_custom.get('font_family') or "modern"
+
+        # Check for custom AI-generated artwork on black to convert via Approach 1
+        ai_raw_input = seg.get('ai_image_path') or os.path.join(overlays_dir, f"ai_raw_s{seq:02d}.png")
+        if is_important and os.path.isfile(ai_raw_input):
+            overlay_img = convert_black_bg_to_alpha(ai_raw_input, output_png_path=filepath)
+        else:
+            # Render transparent kinetic overlay PNG (Approach 2 procedural engine)
+            overlay_img = create_kinetic_text_overlay(
+                lines,
+                canvas_w=canvas_w,
+                canvas_h=canvas_h,
+                font_size=active_font_size,
+                center_y_ratio=target_y_ratio,
+                is_light_bg=is_light_bg,
+                tag_badge=tag if tag else None,
+                tag_color=accent_hex,
+                channel=channel,
+                variant=variant,
+                style=active_style,
+                font_family=custom_font_family,
+                show_background=show_bg_val,
+                output_png_path=filepath,
+                anchor_text=anchor_val,
+                script_text=script_val,
+                subtitle_text=sub_text_val,
+                script_color=script_col_val,
+                script_font=script_font_val,
+                tilt_degrees=tilt_val,
+                font_combo=font_combo_val
+            )
         
         # Render real-footage composite preview JPEG
         preview_filename = f"preview_overlay_{seq:02d}.jpg"
@@ -1012,6 +1449,9 @@ def generate_project_overlays(
             "record_frame": record_frame + entry_delay_frames,
             "channel": channel,
             "variant": variant,
+            "overlay_tier": overlay_tier,
+            "ai_prompt_brief": ai_brief,
+            "font_combo": font_combo_val,
             # Animation metadata for DaVinci Resolve rendering
             "animation_type": "gentle_zoom",
             "start_scale": 1.0,

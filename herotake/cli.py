@@ -3,8 +3,10 @@ import sys
 import json
 import time
 import shutil
+import tempfile
 import argparse
 import subprocess
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -600,9 +602,6 @@ def main():
 
     # ACTION 9: INSTALL (Deploy Skills, Subagents & Scripts)
     elif args.command == "install":
-        import shutil
-        from pathlib import Path
-
         print("\n" + "=" * 65)
         print("📦 HeroTake Installer: Deploying Skills, Subagents & Scripts")
         print("=" * 65)
@@ -673,7 +672,6 @@ def main():
 
     # ACTION 11: DEMO (5-Second Smoke Test)
     elif args.command == "demo":
-        import tempfile
         from .config import FFMPEG_PATH
         from .audio_scanner import scan_clip_audio_context
 
