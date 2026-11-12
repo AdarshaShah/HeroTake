@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "drift": {
+      "command": "drift.exe",
+      "args": ["--mcp-stdio"],
+      "description": "CutWire Drift interactive timeline editor"
+    },
+    "davinci-resolve": {
+      "command": "python",
+      "args": ["integrations/davinci_resolve/mcp_resolve_server.py"],
+      "description": "DaVinci Resolve FCPXML and Lua sync bridge"
+    }
+  }
+}

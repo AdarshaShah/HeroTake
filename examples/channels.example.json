@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0",
+  "last_updated": "2026-01-01T00:00:00.000000",
+  "connection_status": {
+    "public_extractor": "connected",
+    "python_mcp_server": "configured (OAuth pending)"
+  },
+  "channels": [
+    {
+      "channel_title": "Example Creator Studio",
+      "handle": "@ExampleCreator",
+      "channel_id": "UC_EXAMPLE_CHANNEL_ID_000000",
+      "channel_url": "https://www.youtube.com/@ExampleCreator",
+      "subscribers": 1000,
+      "total_shorts_detected": 10,
+      "description": "Example channel for HeroTake automated storytelling and retention testing.",
+      "tags": ["travel", "cinematic", "shorts", "editing"],
+      "shorts": [
+        {
+          "id": "example_short_id",
+          "title": "Cinematic Morning Coffee in 10-bit HLG",
+          "url": "https://www.youtube.com/shorts/example_short_id",
+          "views": 15420,
+          "duration": 42
+        }
+      ]
+    }
+  ]
+}

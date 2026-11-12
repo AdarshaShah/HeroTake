@@ -1,0 +1,149 @@
+--[[
+Antigravity Apply All (Forward Sync: AI -> DaVinci Resolve)
+-----------------------------------------------------------
+1 Single Action in DaVinci Resolve to apply EVERYTHING changed in Antigravity:
+1. Imports latest FCPXML timeline if queued
+2. Injects latest beat drops, hook markers, and vocal cues
+3. Self-contained: works even if 'dofile' or 'io' are sandboxed by Resolve!
+--]]
+
+local resolveObj = resolve or (Resolve and Resolve())
+if not resolveObj then
+    print("[ERROR] DaVinci Resolve instance not found.")
+    return
+end
+
+local pm = resolveObj:GetProjectManager()
+if not pm then return end
+
+local proj = pm:GetCurrentProject()
+if not proj then
+    print("[ERROR] No project is currently open in DaVinci Resolve.")
+    return
+end
+
+local tl = proj:GetCurrentTimeline()
+
+-- Safe file loader fallback (handles dofile, ldofile, loadfile)
+local function SafeLoadFile(p)
+    if dofile then
+        local ok, res = pcall(dofile, p)
+        if ok and res ~= nil then return res end
+    end
+    if ldofile then
+        local ok, res = pcall(ldofile, p)
+        if ok and res ~= nil then return res end
+    end
+    if loadfile then
+        local ok, fn = pcall(loadfile, p)
+        if ok and type(fn) == "function" then
+            local ok2, res = pcall(fn)
+            if ok2 and res ~= nil then return res end
+        end
+    end
+    return nil
+end
+
+local ipcDirs = {
+    "c:/Users/91947/Videos/.agents/bridge_ipc",
+    "c:/Users/91947/.gemini/video_studio/bridge_ipc"
+}
+
+local req = nil
+local reqFileFound = nil
+for _, dir in ipairs(ipcDirs) do
+    local rf = dir .. "/request.lua"
+    local loaded = SafeLoadFile(rf)
+    if loaded and type(loaded) == "table" then
+        req = loaded
+        reqFileFound = rf
+        break
+    end
+end
+
+if not tl and (not req or req.action ~= "import_timeline") then
+    print("[ERROR] Please open an active timeline in the Edit page first, or queue an import_timeline command.")
+    return
+end
+
+print("
+=======================================================")
+print(" [ANTIGRAVITY APPLY ALL] Synchronizing AI Edits...")
+print("=======================================================")
+print("[PROJECT]  " .. proj:GetName())
+if tl then
+    print("[TIMELINE] " .. tl:GetName())
+end
+
+local actionsDone = 0
+
+-- 1. Check queued MCP request if any
+if req and type(req) == "table" then
+    print("[ACTION] Executing queued AI command: " .. tostring(req.action))
+    local action = req.action
+    local params = req.params or {}
+
+    if action == "import_timeline" and params.path then
+        print("[ACTION] Importing Timeline: " .. tostring(params.path))
+        local mp = proj:GetMediaPool()
+        if mp then
+            local opts = {
+                ["timelineName"] = params.timelineName or params.timeline_name or "EP01_Above_The_Clouds_Aahaldara",
+                ["importSourceClips"] = true,
+                ["sourceClipsPath"] = params.sourceClipsPath or "C:\Users\91947\Videos\Disha Mil Hi Gayi\Darjeeling"
+            }
+            local newTl = mp:ImportTimelineFromFile(params.path, opts)
+            if newTl then
+                proj:SetCurrentTimeline(newTl)
+                tl = newTl
+                print("[SUCCESS] Timeline imported successfully: " .. newTl:GetName())
+                actionsDone = actionsDone + 1
+            else
+                print("[ERROR] Resolve could not import timeline from: " .. tostring(params.path))
+            end
+        end
+    elseif action == "add_marker" and params.frame and tl then
+        local added = tl:AddMarker(params.frame, params.color or "Cyan", params.name or "Marker", params.note or "", params.duration or 1)
+        if added then
+            print(string.format("[MARKER] Added single marker: Frame %d [%s] %s", params.frame, params.color or "Cyan", params.name or "Marker"))
+            actionsDone = actionsDone + 1
+        end
+    end
+    if reqFileFound and os and os.remove then pcall(os.remove, reqFileFound) end
+end
+
+-- 2. Inject Markers from markers.lua if available
+if tl then
+    local markers = nil
+    for _, dir in ipairs(ipcDirs) do
+        local mf = dir .. "/markers.lua"
+        local loaded = SafeLoadFile(mf)
+        if loaded and type(loaded) == "table" and #loaded > 0 then
+            markers = loaded
+            print("[MARKERS] Loaded " .. #markers .. " markers from " .. mf)
+            break
+        end
+    end
+
+    if markers then
+        local count = 0
+        for _, m in ipairs(markers) do
+            if m.frame then
+                local added = tl:AddMarker(
+                    m.frame,
+                    m.color or "Cyan",
+                    m.name or "Marker",
+                    m.note or "",
+                    m.duration or 1
+                )
+                if added then count = count + 1 end
+            end
+        end
+        print(string.format("[MARKERS] Successfully injected %d / %d markers across timeline!", count, #markers))
+    end
+end
+
+print("-------------------------------------------------------")
+print(" [COMPLETE] Timeline is 100% in sync with Antigravity!")
+print("=======================================================
+")

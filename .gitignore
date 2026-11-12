@@ -1,0 +1,53 @@
+# Bytecode & Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+env/
+venv/
+
+# Sensitive Credentials & OAuth Tokens (STRICT GUARANTEE)
+*token*.json
+*client_secret*.json
+credentials.json
+channels.json
+.env
+*.pem
+*.key
+
+# Raw Media Files (Never commit camera footage)
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.m4v
+*.insv
+*.lrf
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+
+# Local Renders, Storyboards & Project Archives
+temp_keyframes/
+Deliveries/
+autopsy/
+AI_Projects/
+AI_Edits/
+*.drift
+
+# Local Runtime IPC Dumps
+bridge_ipc/
+*.log
+
+# OS & Editor Metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

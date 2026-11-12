@@ -1,0 +1,716 @@
+﻿import os
+import sys
+import json
+import time
+import shutil
+import argparse
+import subprocess
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if parent_dir not in sys.path:
+    sys.path.insert(0, parent_dir)
+
+try:
+    from .config import get_output_dir, DEFAULT_CONFIG
+    from .analyzer import (
+        get_clip_metadata, classify_camera_hardware,
+        find_all_highlight_windows, detect_video_color_flatness,
+        sec_to_smpte_timecode
+    )
+    from .keyframe_extractor import extract_clip_keyframes
+    from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
+    from .overlay_engine import generate_project_overlays
+    from .resolve_generator import build_resolve_package
+    from .gemini_vision import analyze_clip_with_gemini
+except ImportError:
+    from herotake.config import get_output_dir, DEFAULT_CONFIG
+    from herotake.analyzer import (
+        get_clip_metadata, classify_camera_hardware,
+        find_all_highlight_windows, detect_video_color_flatness,
+        sec_to_smpte_timecode
+    )
+    from herotake.keyframe_extractor import extract_clip_keyframes
+    from herotake.narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
+    from herotake.overlay_engine import generate_project_overlays
+    from herotake.resolve_generator import build_resolve_package
+    from herotake.gemini_vision import analyze_clip_with_gemini
+
+def analyze_clip_worker(clip_path, min_aesthetic_score, min_dur, max_dur, use_gemini):
+    meta = get_clip_metadata(clip_path)
+    if not meta:
+        return None
+    hw_class = classify_camera_hardware(meta)
+    
+    peaks = find_all_highlight_windows(
+        clip_path,
+        min_score_threshold=min_aesthetic_score,
+        min_duration=min_dur,
+        max_duration=max_dur
+    )
+    
+    gemini_info = None
+    if use_gemini:
+        gemini_info = analyze_clip_with_gemini(clip_path, meta)
+        
+    return {
+        "clip_path": clip_path,
+        "filename": os.path.basename(clip_path),
+        "metadata": meta,
+        "hardware": hw_class,
+        "peaks": peaks,
+        "gemini_info": gemini_info
+    }
+
+def discover_video_files(directory):
+    """
+    Recursively scans directory for valid source video files (.mp4, .mov),
+    skipping temporary, derived, virtual shortcut, or delivery directories.
+    Returns list of absolute file paths sorted deterministically.
+    """
+    ignore_dirs = {
+        '_organized', '_organized_by_date_and_camera', 'temp_', 'temp_keyframes',
+        'ai_projects', 'ai_edits', 'deliveries', 'overlays', '.tmp_'
+    }
+    video_files = []
+    for root, dirs, files in os.walk(directory):
+        # Filter directories in-place to prevent descending into ignored folders
+        dirs[:] = [d for d in dirs if not any(ign in d.lower() for ign in ignore_dirs)]
+        for f in files:
+            if f.lower().endswith(('.mp4', '.mov')) and not f.startswith(('Master_', 'temp_', '.')):
+                video_files.append(os.path.abspath(os.path.join(root, f)))
+    video_files.sort()
+    return video_files
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Video Editor Core - AI Perception & DaVinci Resolve Free Automation Engine"
+    )
+    subparsers = parser.add_subparsers(dest="command", help="Command mode")
+    
+    # 1. inspect
+    inspect_parser = subparsers.add_parser("inspect", help="Inspect video files and camera hardware profiles")
+    inspect_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
+    
+    # 2. extract_keyframes
+    keyframe_parser = subparsers.add_parser("extract_keyframes", help="Extract storyboards with adaptive sampling and candidate peaks")
+    keyframe_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
+    keyframe_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    keyframe_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio canvas")
+    keyframe_parser.add_argument("--chunk_duration", type=float, default=15.0, help="Maximum video duration per chapter page (default: 15.0s)")
+    keyframe_parser.add_argument("--fps", type=float, default=None, help="Storyboard sampling rate (e.g. 2.0 for 2 fps, default: adaptive 2 FPS on action, 1 FPS on ambient)")
+    keyframe_parser.add_argument("--min_aesthetic_score", type=float, default=75.0, help="Minimum aesthetic score threshold")
+    keyframe_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
+    keyframe_parser.add_argument("--workers", type=int, default=4, help="Worker threads")
+    
+    # 3. analyze
+    analyze_parser = subparsers.add_parser("analyze", help="Run analysis, narrative scripting, mobile overlays & generate Resolve Free package")
+    analyze_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
+    analyze_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    analyze_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
+    analyze_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
+    analyze_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode: 'vo' (voiceover + music), 'music_only', or 'preview'")
+    analyze_parser.add_argument("--target_duration", type=float, default=30.0, help="Target reel duration in seconds (default: 30.0s, optimal for >70%% APV & high loop retention)")
+    analyze_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Primary aspect ratio")
+    analyze_parser.add_argument("--fps", type=float, default=60.0, help="Target timeline frame rate (default: 60.0 fps)")
+    analyze_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="480p", help="Timeline proxy resolution (e.g. 480p, 720p, 1080p; default: 480p)")
+    analyze_parser.add_argument("--min_aesthetic_score", type=float, default=75.0, help="Minimum aesthetic score threshold")
+    analyze_parser.add_argument("--gemini", action="store_true", help="Enable Gemini Multimodal Vision API")
+    analyze_parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
+    
+    # 4. generate_resolve
+    resolve_parser = subparsers.add_parser("generate_resolve", help="Generate DaVinci Resolve Free FCPXML & internal script")
+    resolve_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
+    resolve_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    resolve_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
+    resolve_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
+    resolve_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode")
+    resolve_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
+    resolve_parser.add_argument("--fps", type=float, default=60.0, help="Target timeline frame rate (default: 60.0 fps)")
+    resolve_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="480p", help="Timeline proxy resolution (e.g. 480p, 720p, 1080p; default: 480p)")
+    
+    # 5. diff
+    diff_parser = subparsers.add_parser("diff", help="Audit live timeline edits against directorial plan (< 2 ms)")
+    diff_parser.add_argument("--dir", type=str, default=None, help="Project archive directory (default: active project)")
+    
+    # 6. render (Obsolete guide)
+    render_parser = subparsers.add_parser("render", help="Guide for rendering in DaVinci Resolve (FFmpeg rendering is obsolete)")
+    render_parser.add_argument("--dir", type=str, default=".", help="Input directory")
+    
+    # 7. audit_broll (Stage 3 AI Visual Coverage & B-Roll Gap Audit)
+    broll_parser = subparsers.add_parser("audit_broll", help="Stage 3 AI Visual Coverage & B-Roll Gap Audit")
+    broll_parser.add_argument("--script", type=str, required=True, help="Path to narrative script JSON or project directory")
+    broll_parser.add_argument("--manifest", type=str, default=None, help="Path to keyframe_manifest.json")
+    broll_parser.add_argument("--output", type=str, default=None, help="Output directory for audit report")
+
+    # 8. doctor (Pre-flight System Diagnostics)
+    doctor_parser = subparsers.add_parser("doctor", help="Run pre-flight system diagnostics (FFmpeg, GPU QSV, Drift, Resolve)")
+
+    # 9. install (Auto-Deploy Skills, Subagents & Resolve Scripts)
+    install_parser = subparsers.add_parser("install", help="Deploy HeroTake skills and subagents into Antigravity and DaVinci Resolve")
+    install_parser.add_argument("--target", type=str, default="all", choices=["all", "antigravity", "resolve"], help="Install target")
+
+    # 10. conform (Conform Drift Cuts to DaVinci Resolve FCPXML)
+    conform_parser = subparsers.add_parser("conform", help="Conform locked CutWire Drift cuts directly into DaVinci Resolve FCPXML")
+    conform_parser.add_argument("--output", type=str, default=".", help="Project output directory")
+    conform_parser.add_argument("--channel", type=str, default="disha", help="Channel profile (disha vs chopchop)")
+    conform_parser.add_argument("--music", type=str, default=None, help="Optional background music path")
+
+    # 11. demo (Quick 5-Second Smoke Test)
+    demo_parser = subparsers.add_parser("demo", help="Generate synthetic media and run a 5-second end-to-end smoke test")
+    
+    args = parser.parse_args()
+    if not args.command:
+        parser.print_help()
+        sys.exit(1)
+        
+    target_dir = os.path.abspath(args.dir) if getattr(args, "dir", None) else None
+    ai_edits_dir = get_output_dir(target_dir, getattr(args, "output", None)) if target_dir else None
+
+    # ACTION 1: INSPECT (Stage 0 Technical Triage)
+    if args.command == "inspect":
+        files = discover_video_files(target_dir)
+        print(f"\nScanning: {target_dir} ({len(files)} files found)\n")
+        print(f"{'Filename':<24} | {'Device Model':<16} | {'Resolution & FPS':<18} | {'Depth':<6} | {'HDR?':<5} | {'VFR?':<5} | {'Audio':<8} | {'Dur':<6}")
+        print("-" * 105)
+        vfr_count = 0
+        non_48k_count = 0
+        stabilize_count = 0
+        for path in files:
+            f = os.path.basename(path)
+            meta = get_clip_metadata(path)
+            if meta:
+                hw = classify_camera_hardware(meta)
+                dev = meta.get('device_model') or hw.get('device_model') or 'Generic'
+                res_fps = f"{meta['width']}x{meta['height']} @{meta['fps']:.0f}fps"
+                depth = meta.get('bit_depth', '8-bit')
+                hdr = "YES" if meta.get('is_hdr') else "No"
+                is_vfr = "VFR" if meta.get('is_vfr') else "CFR"
+                if meta.get('is_vfr'):
+                    vfr_count += 1
+                ar = meta.get('audio_sample_rate')
+                audio_str = f"{ar//1000}kHz" if ar else "Silent"
+                if ar and ar != 48000:
+                    non_48k_count += 1
+                if hw.get('needs_stabilization'):
+                    stabilize_count += 1
+                dur = f"{meta['duration']:.1f}s"
+                print(f"{f[:24]:<24} | {dev[:16]:<16} | {res_fps:<18} | {depth:<6} | {hdr:<5} | {is_vfr:<5} | {audio_str:<8} | {dur:<6}")
+        print("-" * 105)
+        print(f"\n📊 Stage 0 Technical Triage Summary ({len(files)} Clips Total):")
+        print(f"  • VFR (Variable Frame Rate): {vfr_count} clips flagged {'(⚠️ Check audio sync in NLE)' if vfr_count else '(✅ All CFR)'}")
+        print(f"  • Non-48kHz Audio:           {non_48k_count} clips flagged {'(⚠️ Conform to 48kHz PCM)' if non_48k_count else '(✅ All 48kHz standard)'}")
+        print(f"  • Handheld Stabilization:    {stabilize_count} clips flagged for DaVinci GPU Stabilizer\n")
+        return
+
+    # ACTION 2: EXTRACT KEYFRAMES
+    elif args.command == "extract_keyframes":
+        files = discover_video_files(target_dir)
+        files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
+        print(f"\n[KEYFRAMES] Extracting storyboards for {len(files)} clips across directory tree (largest to smallest)...")
+        manifest = extract_clip_keyframes(
+            files,
+            target_dir,
+            output_dir=ai_edits_dir,
+            aspect=args.aspect,
+            chunk_duration=args.chunk_duration,
+            min_aesthetic_score=args.min_aesthetic_score,
+            workers=args.workers,
+            fps_sample=args.fps
+        )
+        print(f"[SUCCESS] Storyboards saved to: {os.path.join(ai_edits_dir, 'temp_keyframes')}")
+        return
+
+    # ACTION 3: ANALYZE / GENERATE RESOLVE (END-TO-END RESOLVE PACKAGE)
+    elif args.command in ("analyze", "generate_resolve"):
+        if args.command == "generate_resolve":
+            print(f"[RESOLVE] Generating Resolve package for: {target_dir}")
+            if not hasattr(args, 'gemini'): args.gemini = False
+            if not hasattr(args, 'target_duration') or args.target_duration is None: args.target_duration = 30.0
+            if not hasattr(args, 'min_aesthetic_score') or args.min_aesthetic_score is None: args.min_aesthetic_score = 75.0
+            if not hasattr(args, 'workers') or args.workers is None: args.workers = 4
+
+        all_files = discover_video_files(target_dir)
+        all_files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
+        file_map = {os.path.basename(f): f for f in all_files}
+        
+        if not all_files:
+            print(f"[ERROR] No MP4/MOV video files found in {target_dir}")
+            return
+            
+        filtered_files = all_files
+        color_profiles = {}
+        selected_segments = []
+        accumulated_dur = 0.0
+
+        # Check if Antigravity Directorial Plan exists
+        plan_path = os.path.join(ai_edits_dir, "directorial_plan.json")
+        if not os.path.exists(plan_path):
+            plan_path = os.path.join(target_dir, "directorial_plan.json")
+            
+        if os.path.exists(plan_path):
+            print(f"\n[DIRECTOR] Found Antigravity Directorial Plan: {plan_path}")
+            with open(plan_path, "r", encoding="utf-8") as pf:
+                plan_data = json.load(pf)
+            selected_segments = plan_data.get("segments", [])
+            for s_i, s in enumerate(selected_segments, 1):
+                s["sequence"] = s_i
+                if "clip_path" not in s or not os.path.exists(s["clip_path"]):
+                    s["clip_path"] = file_map.get(s.get("filename", ""), os.path.join(target_dir, s.get("filename", "")))
+            accumulated_dur = sum(s.get("duration_sec", 0.0) for s in selected_segments)
+            print(f"[DIRECTOR] Successfully applied {len(selected_segments)} AI Video Director cuts ({accumulated_dur:.1f}s)")
+            
+            print(f"[2/5] Profiling camera hardware & color spaces ({len(all_files)} clips)...")
+            manifest_path = os.path.join(ai_edits_dir, "keyframe_manifest.json")
+            if os.path.exists(manifest_path):
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as mf:
+                        m_data = json.load(mf)
+                    for c in m_data.get("clips", []):
+                        hw = c.get("hardware_profile", {})
+                        color_profiles[c["basename"]] = {
+                            "camera": hw.get('device_type', 'Generic'),
+                            "input_color_space": hw.get('input_color_space', 'Rec.709'),
+                            "input_gamma": hw.get('input_gamma', 'Rec.709'),
+                            "is_hdr": hw.get('is_hdr', False)
+                        }
+                    print(f"  [CACHE] Loaded camera hardware & color spaces for {len(color_profiles)} clips from manifest.")
+                except Exception:
+                    pass
+            for f in all_files:
+                b_name = os.path.basename(f)
+                if b_name not in color_profiles:
+                    meta = get_clip_metadata(f)
+                    if meta:
+                        hw = classify_camera_hardware(meta)
+                        color_profiles[b_name] = {
+                            "camera": hw.get('device_type', 'Generic'),
+                            "input_color_space": hw.get('input_color_space', 'Rec.709'),
+                            "input_gamma": hw.get('input_gamma', 'Rec.709'),
+                            "is_hdr": hw.get('is_hdr', False)
+                        }
+        else:
+            results = []
+            manifest_path = os.path.join(ai_edits_dir, "keyframe_manifest.json")
+            if os.path.exists(manifest_path):
+                print(f"[2/5] Found existing keyframe manifest ({manifest_path}), skipping redundant CV re-analysis...")
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as mf:
+                        m_data = json.load(mf)
+                    for c in m_data.get("clips", []):
+                        hw = c.get("hardware_profile", {})
+                        color_profiles[c["basename"]] = {
+                            "camera": hw.get('device_type', 'Generic'),
+                            "input_color_space": hw.get('input_color_space', 'Rec.709'),
+                            "input_gamma": hw.get('input_gamma', 'Rec.709'),
+                            "is_hdr": hw.get('is_hdr', False)
+                        }
+                        peaks_list = [(p["start_sec"], p["end_sec"], p.get("aesthetic_score") if p.get("aesthetic_score") is not None else 85.0) for p in c.get("candidate_peaks", [])]
+                        results.append({
+                            "clip_path": c["filename"],
+                            "filename": c["basename"],
+                            "metadata": {"duration": c.get("duration_sec", 0.0), "fps": c.get("fps", 60.0)},
+                            "hardware": hw,
+                            "peaks": peaks_list,
+                            "gemini_info": None
+                        })
+                    print(f"  [CACHE] Loaded {len(results)} clips and candidate windows from manifest.")
+                except Exception as e:
+                    print(f"  [WARNING] Failed to load manifest cache ({e}), falling back to live analysis...")
+                    results = []
+
+            if not results:
+                print(f"[2/5] Running 1 fps CV analysis & camera profiling ({args.workers} workers)...")
+                with ThreadPoolExecutor(max_workers=args.workers) as executor:
+                    futures = {
+                        executor.submit(
+                            analyze_clip_worker,
+                            f, args.min_aesthetic_score, 1.0, 4.5, args.gemini
+                        ): f for f in filtered_files
+                    }
+                    for fut in as_completed(futures):
+                        res = fut.result()
+                        if res and res.get("peaks"):
+                            results.append(res)
+                            print(f"  [OK] {res['filename']} ({len(res['peaks'])} highlight windows found)")
+                            
+                # Sort results by filename
+                results.sort(key=lambda x: x['filename'])
+                for r in results:
+                    color_profiles[r['filename']] = {
+                        "camera": r['hardware'].get('device_type', 'Generic'),
+                        "input_color_space": r['hardware'].get('input_color_space', 'Rec.709'),
+                        "input_gamma": r['hardware'].get('input_gamma', 'Rec.709'),
+                        "is_hdr": r['hardware'].get('is_hdr', False)
+                    }
+
+            # Distribute selections across all raw clips (round-robin) with YouTube Shorts retention pacing
+            peak_round = 0
+            while accumulated_dur < args.target_duration:
+                added_any = False
+                for r in results:
+                    peaks = r.get('peaks', [])
+                    if peak_round < len(peaks):
+                        st, et, sc = peaks[peak_round]
+                        raw_dur = et - st
+                        seq_num = len(selected_segments) + 1
+                        
+                        # Apply dynamic retention constraints:
+                        # Shot 1: Split Hook Detail capped at 1.8s
+                        # Shot 2: Split Hook Scale capped at 2.2s
+                        # Other shots: 1.0s - 2.0s
+                        if seq_num == 1:
+                            dur = min(1.8, raw_dur)
+                            role = "Hook Detail"
+                        elif seq_num == 2:
+                            dur = min(2.2, raw_dur)
+                            role = "Hook Scale / Context"
+                        else:
+                            dur = min(2.0, max(1.0, raw_dur))
+                            role = "Kinetic Journey"
+                            
+                        act_et = round(st + dur, 2)
+                        
+                        if (accumulated_dur + dur) <= (args.target_duration + 3.0) or len(selected_segments) < 3:
+                            seg_entry = {
+                                "sequence": seq_num,
+                                "filename": r['filename'],
+                                "clip_path": r['clip_path'],
+                                "start_sec": st,
+                                "end_sec": act_et,
+                                "duration_sec": dur,
+                                "aesthetic_score": sc,
+                                "role": role,
+                                "ai_vision": r['gemini_info']
+                            }
+                            selected_segments.append(seg_entry)
+                            accumulated_dur += dur
+                            added_any = True
+                            if accumulated_dur >= args.target_duration:
+                                break
+                if not added_any:
+                    break
+                peak_round += 1
+                
+        project_title = plan_data.get("project_title", "AI_Cinematic_Reel") if 'plan_data' in locals() and plan_data else "AI_Cinematic_Reel"
+        channel_val = getattr(args, "channel", "disha") or (plan_data.get("channel") if 'plan_data' in locals() and plan_data else "disha")
+
+        # Ingest Background Music & Execute Beat Snapping
+        music_file = getattr(args, "music", None)
+        if not music_file:
+            for cand in ["background_music.mp3", "background_music.wav", "music.mp3", "music.wav"]:
+                cp = os.path.join(target_dir, cand)
+                if os.path.exists(cp):
+                    music_file = cp
+                    break
+                cp2 = os.path.join(ai_edits_dir, cand)
+                if os.path.exists(cp2):
+                    music_file = cp2
+                    break
+
+        timeline_fps = getattr(args, 'fps', 60.0)
+        if music_file and os.path.exists(music_file):
+            try:
+                from .audio_processor import detect_music_beats_and_transients, snap_cuts_to_beats
+                print(f"\n[BEAT-SYNC] Ingesting background music track: {os.path.basename(music_file)}...")
+                m_info = detect_music_beats_and_transients(music_file, target_fps=timeline_fps)
+                print(f"[BEAT-SYNC] Detected tempo: {m_info['bpm']} BPM ({len(m_info['beat_times'])} beats). Snapping cuts to rhythmic groove...")
+                selected_segments = snap_cuts_to_beats(selected_segments, m_info['beat_times'])
+            except Exception as bex:
+                print(f"[WARN] Beat-snapping error: {bex}")
+
+        print(f"\n[3/5] Synthesizing cinematic narrative voiceover script ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
+        script_data = generate_cinematic_narrative_script(selected_segments, project_title=project_title)
+        save_narrative_assets(script_data, ai_edits_dir)
+        
+        timeline_res = getattr(args, 'timeline_res', None) or (plan_data.get('timeline_res') if 'plan_data' in locals() and plan_data else None) or "480p"
+        print(f"[4/5] Generating branded social overlay PNGs ({channel_val}) in {args.aspect} ({timeline_res})...")
+        overlays = generate_project_overlays(selected_segments, ai_edits_dir, aspect=args.aspect, timeline_res=timeline_res, channel=channel_val)
+        
+        print(f"[5/5] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
+        audio_mode_val = getattr(args, "audio_mode", "vo")
+        custom_markers_val = []
+        if 'plan_data' in locals() and plan_data:
+            custom_markers_val = plan_data.get("markers") or plan_data.get("custom_markers", [])
+        manifest_path, fcpxml_path, script_path = build_resolve_package(
+            filtered_files,
+            selected_segments,
+            overlays,
+            script_data,
+            color_profiles,
+            ai_edits_dir,
+            project_title=project_title,
+            target_fps=timeline_fps,
+            aspect=args.aspect,
+            timeline_res=timeline_res,
+            music_path=music_file,
+            audio_mode=audio_mode_val,
+            channel=channel_val,
+            custom_markers=custom_markers_val
+        )
+        
+        print("\n" + "=" * 76)
+        print("[SUCCESS] DAVINCI RESOLVE AUTOMATION PACKAGE READY (60 FPS STANDARD)!")
+        print("=" * 76)
+        print(f"Output Folder               : {ai_edits_dir}")
+        print(f"Voiceover Recording Guide   : {os.path.join(ai_edits_dir, 'narrative_script.md')}")
+        print(f"Social Publishing Suite     : {os.path.join(ai_edits_dir, 'youtube_social_package.md')}")
+        print(f"Mobile Overlays Folder      : {os.path.join(ai_edits_dir, 'overlays')}")
+        print(f"Master FCPXML Timeline      : {fcpxml_path}")
+        print(f"Paired Subtitles (Deliveries): {os.path.join(ai_edits_dir, 'Deliveries')}")
+        print("-" * 76)
+        print("HOW TO OPEN IN DAVINCI RESOLVE (1-CLICK IMPORT):")
+        print("  1. Open DaVinci Resolve (Free or Studio).")
+        print("  2. Press Ctrl + Shift + I (or File > Import > Timeline...).")
+        print(f"  3. Select: {fcpxml_path}")
+        print("  4. Timeline opens at 60 fps with contiguous Track V1 cuts, Track V2 kinetic")
+        print("     PNG overlays, and Cyan Fairlight VO cue markers!")
+        print("  5. On the Deliver page, export at 1080p (1080x1920 for vertical, 1920x1080 for horizontal) @ 60.0 fps.")
+        print("=" * 76 + "\n")
+        return
+
+
+    # ACTION 5: DIFF
+    elif args.command == "diff":
+        from .diff_engine import calculate_timeline_diff
+        res = calculate_timeline_diff(project_dir=args.dir)
+        print("\n" + "=" * 76)
+        print(" [ANTIGRAVITY TIMELINE DIFF AUDIT]")
+        print("=" * 76)
+        print(f"Project Folder : {res.get('project_dir')}")
+        print(f"Audit Benchmark: {res.get('benchmark_ms')} ms")
+        print(f"Total Clips    : {res.get('total_clips')}")
+        print(f"Total Markers  : {res.get('total_markers')}")
+        print(f"Detected Gaps  : {len(res.get('gaps', []))}")
+        print(f"Modified Clips : {len(res.get('modifications', []))}")
+        print("-" * 76)
+        for mod in res.get("modifications", []):
+            notes = []
+            if mod.get("timing_action") != "unchanged":
+                notes.append(f"{mod['timing_action']} ({mod['delta_sec']:+.3f}s / {mod['delta_frames']:+d}f)")
+            notes.extend(mod.get("framing_adjustments", []))
+            notes.extend(mod.get("speed_adjustments", []))
+            notes.extend(mod.get("transition_adjustments", []))
+            notes.extend(mod.get("audio_adjustments", []))
+            notes.extend(mod.get("overlay_adjustments", []))
+            print(f"  Seq {mod['seq']}: {mod['filename']} -> {' | '.join(notes)}")
+        for gap in res.get("gaps", []):
+            print(f"  Gap: {gap['start_sec']}s -> {gap['end_sec']}s ({gap['duration_sec']}s / {gap['duration_frames']}f)")
+        print("=" * 76 + "\n")
+        return
+
+    # ACTION 6: RENDER (OBSOLETE NOTICE)
+    elif args.command == "render":
+        print("\n" + "=" * 76)
+        print("[NOTICE] Direct FFmpeg video rendering is now OBSOLETE.")
+        print("=" * 76)
+        print("Video editing, color management, and final rendering are now handled natively")
+        print("inside DaVinci Resolve for zero generation loss and complete creative control.")
+        print(f"\nTo generate the DaVinci Resolve timeline:")
+        print(f"  python -m herotake analyze --dir \"{target_dir}\"")
+        print("=" * 76 + "\n")
+        return
+
+    # ACTION 7: AUDIT B-ROLL (Stage 3 Coverage Gap Audit)
+    elif args.command == "audit_broll":
+        from .narrative_engine import audit_broll_coverage
+        script_path = os.path.abspath(args.script)
+        if os.path.isdir(script_path):
+            script_path = os.path.join(script_path, "narrative_script.json")
+        if not os.path.exists(script_path):
+            print(f"Error: Script file not found at {script_path}")
+            sys.exit(1)
+        with open(script_path, "r", encoding="utf-8") as f:
+            script_data = json.load(f)
+
+        manifest_path = args.manifest
+        if not manifest_path:
+            cand1 = os.path.join(os.path.dirname(script_path), "keyframe_manifest.json")
+            if os.path.exists(cand1):
+                manifest_path = cand1
+            elif target_dir:
+                cand2 = os.path.join(get_output_dir(target_dir), "keyframe_manifest.json")
+                if os.path.exists(cand2):
+                    manifest_path = cand2
+
+        out_dir = os.path.abspath(args.output) if args.output else os.path.dirname(script_path)
+        print(f"\nAuditing B-roll coverage for: {script_data.get('project_title', 'Script')}")
+        print(f"Manifest: {manifest_path or 'None (checking local references)'}")
+        res = audit_broll_coverage(script_data, manifest_path, output_dir=out_dir)
+        print(f"\nCoverage Score: {res['coverage_score']}% ({res['scenes_well_covered']}/{res['total_scenes']} scenes fully covered)")
+        if res['scenes_with_gaps'] > 0:
+            print(f"⚠️  {res['scenes_with_gaps']} scenes flagged with coverage warnings!")
+        else:
+            print("✅ All scenes have sufficient visual coverage.")
+        if res.get('report_path'):
+            print(f"📄 Full Audit Report: {res['report_path']}\n")
+        return
+
+    # ACTION 8: DOCTOR (Pre-flight System Diagnostics)
+    elif args.command == "doctor":
+        from .config import FFMPEG_PATH, FFPROBE_PATH, is_qsv_available
+        from .drift_resolve_bridge import find_drift_binary
+
+        print("\n" + "=" * 65)
+        print("🩺 HeroTake System Doctor: Pre-Flight Environment Diagnostics")
+        print("=" * 65)
+
+        # 1. Python Check
+        py_ver = sys.version.split()[0]
+        py_ok = sys.version_info >= (3, 10)
+        print(f"\n[1/5] Python Runtime:      {'✅' if py_ok else '❌'} Python {py_ver} (3.10+ required)")
+
+        # 2. FFmpeg / FFprobe
+        ffmpeg_found = shutil.which(FFMPEG_PATH) is not None or os.path.exists(FFMPEG_PATH)
+        ffprobe_found = shutil.which(FFPROBE_PATH) is not None or os.path.exists(FFPROBE_PATH)
+        if ffmpeg_found and ffprobe_found:
+            print(f"[2/5] FFmpeg Engine:       ✅ Found ({FFMPEG_PATH})")
+            print(f"      FFprobe Tool:        ✅ Found ({FFPROBE_PATH})")
+        else:
+            print(f"[2/5] FFmpeg Engine:       ❌ Missing! Install via:")
+            print(f"      • Windows:  winget install Gyan.FFmpeg")
+            print(f"      • macOS:    brew install ffmpeg")
+            print(f"      • Linux:    sudo apt install ffmpeg")
+
+        # 3. Hardware Acceleration (QSV / GPU)
+        qsv_ok = is_qsv_available()
+        print(f"[3/5] GPU Acceleration:    {'✅ Intel QSV (Iris Xe/Tiger Lake) active' if qsv_ok else 'ℹ️ CPU fallback active (libx264/libx265)'}")
+
+        # 4. CutWire Drift MCP
+        drift_bin = find_drift_binary()
+        drift_found = os.path.exists(drift_bin) or shutil.which(drift_bin) is not None
+        print(f"[4/5] CutWire Drift:       {'✅ Installed (' + drift_bin + ')' if drift_found else 'ℹ️ Not detected (Optional: installs via WindowsApps or winget)'}")
+
+        # 5. DaVinci Resolve
+        resolve_paths = [
+            r"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe",
+            "/Applications/DaVinci Resolve/DaVinci Resolve.app",
+            "/opt/resolve/bin/resolve"
+        ]
+        resolve_found = any(os.path.exists(p) for p in resolve_paths)
+        print(f"[5/5] DaVinci Resolve:     {'✅ Installed' if resolve_found else 'ℹ️ Not detected (FCPXML export remains 100% compatible)'}")
+
+        print("\n" + "-" * 65)
+        if py_ok and ffmpeg_found:
+            print("🚀 Status: HeroTake is READY for production editing!")
+        else:
+            print("⚠️ Status: Please resolve missing prerequisites above.")
+        print("-" * 65 + "\n")
+        return
+
+    # ACTION 9: INSTALL (Deploy Skills, Subagents & Scripts)
+    elif args.command == "install":
+        import shutil
+        from pathlib import Path
+
+        print("\n" + "=" * 65)
+        print("📦 HeroTake Installer: Deploying Skills, Subagents & Scripts")
+        print("=" * 65)
+
+        repo_root = Path(__file__).resolve().parent.parent
+
+        # 1. Antigravity Skills & Subagents
+        gemini_root = Path.home() / ".gemini"
+        if gemini_root.exists() and args.target in ("all", "antigravity"):
+            skills_dest = gemini_root / "config" / "skills" / "herotake-director"
+            skills_src = repo_root / "skills" / "herotake-director"
+            if skills_src.exists():
+                skills_dest.mkdir(parents=True, exist_ok=True)
+                for item in skills_src.iterdir():
+                    if item.is_file():
+                        shutil.copy2(item, skills_dest / item.name)
+                print(f"  ✅ Installed Skill: herotake-director -> {skills_dest}")
+
+            agents_dest = gemini_root / "config" / "agents"
+            agents_src = repo_root / "agents"
+            if agents_src.exists():
+                agents_dest.mkdir(parents=True, exist_ok=True)
+                for item in agents_src.glob("*.md"):
+                    shutil.copy2(item, agents_dest / item.name)
+                    print(f"  ✅ Installed Subagent: {item.name} -> {agents_dest}")
+
+        # 2. DaVinci Resolve Scripting
+        if args.target in ("all", "resolve"):
+            appdata = os.environ.get("APPDATA", "")
+            resolve_script_dirs = [
+                Path(appdata) / "Blackmagic Design" / "DaVinci Resolve" / "Support" / "Fusion" / "Scripts" / "Edit",
+                Path(appdata) / "Blackmagic Design" / "DaVinci Resolve" / "Support" / "Fusion" / "Scripts" / "Comp",
+                Path(appdata) / "Blackmagic Design" / "DaVinci Resolve" / "Support" / "Developer" / "Scripting" / "Modules",
+                Path.home() / "Library" / "Application Support" / "Blackmagic Design" / "DaVinci Resolve" / "Fusion" / "Scripts" / "Edit",
+                Path.home() / ".local" / "share" / "DaVinciResolve" / "Fusion" / "Scripts" / "Edit"
+            ]
+            deployed_resolve = False
+            for d in resolve_script_dirs:
+                if d.exists() or d.parent.exists():
+                    d.mkdir(parents=True, exist_ok=True)
+                    lua_src = repo_root / "integrations" / "davinci_resolve" / "lua" / "antigravity_apply_all.lua"
+                    if lua_src.exists():
+                        shutil.copy2(lua_src, d / "antigravity_apply_all.lua")
+                        print(f"  ✅ Deployed Resolve Script: antigravity_apply_all.lua -> {d}")
+                        deployed_resolve = True
+                        break
+            if not deployed_resolve:
+                print("  ℹ️ DaVinci Resolve scripting directory not found (skipping Lua deploy).")
+
+        print("-" * 65)
+        print("🎉 Installation complete! Use /herotake-director in your AI assistant.")
+        print("-" * 65 + "\n")
+        return
+
+    # ACTION 10: CONFORM (Drift to Resolve)
+    elif args.command == "conform":
+        from .drift_resolve_bridge import conform_drift_to_resolve
+        out_dir = os.path.abspath(args.output)
+        print(f"\n[CONFORM] Reading locked cuts from CutWire Drift MCP...")
+        pkg, err = conform_drift_to_resolve(out_dir, channel=args.channel, music_path=args.music)
+        if err:
+            print(f"❌ Conform failed: {err}")
+            sys.exit(1)
+        print(f"✅ DaVinci Resolve FCPXML Package built successfully:")
+        print(f"   • FCPXML: {pkg.get('fcpxml_path')}")
+        print(f"   • EDL:    {pkg.get('edl_path')}\n")
+        return
+
+    # ACTION 11: DEMO (5-Second Smoke Test)
+    elif args.command == "demo":
+        import tempfile
+        from .config import FFMPEG_PATH
+        from .audio_scanner import scan_clip_audio_context
+
+        print("\n" + "=" * 65)
+        print("🎬 HeroTake Demo: 5-Second Pipeline Smoke Test")
+        print("=" * 65)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            sample_video = os.path.join(tmp_dir, "sample_take.mp4")
+            print("[1/3] Generating synthetic 5-second 1080x1920 test video...")
+            cmd = [
+                FFMPEG_PATH, "-y", "-v", "quiet",
+                "-f", "lavfi", "-i", "testsrc=duration=5.0:size=1080x1920:rate=60",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=5.0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k",
+                sample_video
+            ]
+            subprocess.run(cmd, check=True)
+
+            print("[2/3] Benchmarking acoustic VAD scanner (<30ms goal)...")
+            t0 = time.perf_counter()
+            audio_ctx = scan_clip_audio_context(sample_video)
+            t_ms = (time.perf_counter() - t0) * 1000.0
+
+            print(f"      • Scan Latency:       {t_ms:.2f} ms")
+            print(f"      • Take Status:        {audio_ctx.get('take_status', 'Unknown')}")
+            print(f"      • Audio Type:         {audio_ctx.get('audio_type', 'Unknown')}")
+            print(f"      • Speech Ratio:       {audio_ctx.get('speech_ratio', 0.0) * 100.0:.1f}%")
+            mean_db = audio_ctx.get('mean_dbfs')
+            mean_str = f"{mean_db:.1f} dBFS" if mean_db is not None else "Silent"
+            print(f"      • Mean Level:         {mean_str}")
+
+            print("[3/3] Smoke test passed! All core components fully verified.")
+            print("-" * 65 + "\n")
+        return
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,6 @@
+# HeroTake Cursor AI Rules
+
+- When editing Python files, maintain dynamic path handling via `pathlib.Path` or `os.path.expanduser`.
+- Never introduce hardcoded absolute user home paths.
+- Ensure all subprocess calls to `ffmpeg` and `ffprobe` handle missing binary errors gracefully.
+- Follow the Drift-first architecture: edits are assembled in CutWire Drift; DaVinci Resolve is strictly gated behind the explicit command "move to Resolve".
