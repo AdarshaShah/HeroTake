@@ -50,16 +50,26 @@ flowchart TD
    - Run `herotake extract --dir "<MEDIA_FOLDER>"` to extract 48-cell storyboard contact sheets and run the `<30ms` acoustic VAD scanner.
    - Automatically discard bloopers, false starts, and speech hitches; isolate the **hero take**. Preserve silent scenic clips without penalty as `pure_visual_broll`.
    - Read `retention_calibration.json` (if available from `herotake-analytics-agent`) to auto-tighten pacing around historical audience drop-off points.
+   - Compile the complete directorial package: directorial plan (`directorial_plan.json`), narrative script (`narrative_script.md`), social publishing package (`youtube_social_package.md`), subtitle sidecar (`Deliveries/*.srt`), and kinetic overlays (`overlays/`).
+   - **STRICT RESOLVE GATE**: Do NOT generate `project_timeline.fcpxml` or `project_markers.edl` upfront. Resolve files are compiled ONLY upon explicit user command ("move to Resolve").
 2. **Stage 2: 1-Shot CutWire Drift Assembly**:
    - Open and build the project directly in **CutWire Drift** in a single atomic MCP batch:
-     - Set canvas: `540x960 @ 60fps` for vertical (or `1920x1080 @ 60fps` for horizontal).
-     - Populate Track 0 (Kinetic Overlays), Track 1 (Subtitles), Track 2 (Hero Video Takes), Track 3 (Music Bed).
-     - Stabilize clips using two-pass keyframe smoothing 25 (`tripod: false`).
-     - Set In/Out work area matching exact cut duration.
+     - **Canvas Setup**: Set vertical `540x960 @ 60fps` by default for ultra-fluid playback and scrub performance (or `1920x1080 @ 60fps` for horizontal).
+     - **Media Bin**: Import all source takes, background music bed, and overlay PNGs.
+     - **Track 0 (Overlays)**: Place all kinetic title overlays with durations matching each cut.
+     - **Track 1 (Subtitles)**: Import dialog subtitles trimmed to exact timeline duration.
+     - **Track 2 (Hero Video Takes)**: Place all video cuts contiguously with frame-accurate trims.
+     - **Stabilization (Mandatory)**: Always stabilize all video clips placed on Track 2 using Drift's two-pass stabilizer with keyframes at smoothing 25 and NO tripod locking (`stabilize_clip({mode: "keyframes", smoothing: 25, tripod: false})`) by default. Never enable `tripod: true` to prevent heavy zoom cropping and black borders.
+     - **Track 3 (Audio Track)**: Place background music bed trimmed to exact timeline duration.
+     - **Bookmarks / Markers**: Add bookmarks at every cut transition, plus the closing `Loop Seam` marker.
+     - **Work Area**: Set the In/Out work area to match the exact cut duration with `set_loop_work_area: true`.
+     - **Project Metadata & Title**: Set the project title and author (`set_metadata`) with the proper channel/project name (e.g. `title: "Disha Diwali Raniganj"`, `author: "Disha Mil Hi Gayi"`) so it is never left as "Untitled Project".
+     - **Save**: Automatically save the `.drift` project bundle with its proper name (`<Project_Name>.drift`) immediately after creation or opening.
 3. **Stage 3: Interactive Review & The Resolve Gate**:
    - Review pacing and audio waveforms interactively with the creator on the Drift timeline.
    - **Tier 1 (Social Finish)**: If the edit and pacing look great in Drift, conclude and export directly from Drift.
    - **Tier 2 (DaVinci Resolve - GATED)**: DaVinci Resolve FCPXML (`project_timeline.fcpxml`) and EDL markers are generated **ONLY** when the creator explicitly commands: **"move to Resolve"** (or "export to Resolve").
+   - **The Drift Final State Law (Mandatory)**: When compiling `project_timeline.fcpxml` and `project_markers.edl`, **NEVER** read from the initial `directorial_plan.json`. Query the live CutWire Drift timeline directly via MCP `inspect({clips: true, detail: true})` as the absolute single source of truth. Export strictly the cuts, trims, rational frame durations (`1/60s`), and only the exact overlays active on Track 0 in Drift. Map any internal gyro-stabilization cache proxies (`edit-*.mp4`) back to original camera media, and lock the audio bed to `0s` on A1.
 
 ---
 
@@ -86,6 +96,25 @@ Never clutter the primary chat with hundreds of lines of color transformation ma
 2. **Bulk Retention & Performance Auditing**:
    - Delegate to **`herotake-analytics-agent`** when the user provides YouTube Studio CSV exports.
    - Receive back `retention_calibration.json` with tightened cut pacing limits.
+3. **Surroundings-Aware 3D Title & Overlay Generation**:
+   - Delegate to **`herotake-overlay-agent`** for hero opening hooks, viral food-date badges, and bespoke 3D overlays.
+   - Ingests background video frames, performs environmental computer vision analysis (lighting temperature, color harmony, texture matching, negative space, mobile UI safe zones), generates 3D dimensional typography, executes un-premultiplied alpha matting, and ensures the title seamlessly elevates the scene surroundings.
+
+---
+
+## 📋 Mandatory Canonical Menu Verification Process for Culinary/Restaurant Edits
+
+Whenever editing restaurant, cafe, or culinary footage for ANY establishment:
+
+1. **Identify Restaurant Entity**: Extract establishment name, branch/location, and culinary style from footage, signage, or metadata.
+2. **Retrieve Official Menu**: Retrieve the exact dish names, ingredient descriptions, and spelling from the restaurant's actual menu (from footage frames, Google Maps menu photos, Swiggy/Zomato, or official site).
+3. **Persist Canonical Project Menu**: Save `canonical_menu.json` in the project root containing exact dish names, categories, culinary notes, and associated cut clips.
+4. **Strict Synchronization Across All 5 Deliverables**: Never use generic placeholders (e.g. generic "ramen" or "sushi"); strictly enforce canonical menu names across:
+   - `directorial_plan.json` (scene/cut visual descriptions and headline tags)
+   - `narrative_script.md` (spoken dialogue and hook copy)
+   - Subtitle sidecar (`Deliveries/*.srt`)
+   - Kinetic screen overlays (Track 0 graphics and callouts)
+   - Social package (`youtube_social_package.md` timestamps & description)
 
 ---
 
@@ -94,9 +123,12 @@ Never clutter the primary chat with hundreds of lines of color transformation ma
 HeroTake enforces a specialized two-tier visual hierarchy for screen titles:
 
 1. **Tier 1 (Important Overlays — Hero Opening Hook & Landmark Climax)**:
-   - **Approach 1 (AI Bespoke Title Generator)**: For the opening hook (Cut 1) and key narrative reveals, generate an AI image brief for an illustrated sticker title on pitch black (e.g. elegant cursive script header + bold forward-slanted modern sans, flanked by thematic 3D icons like chopsticks & Japanese fan for dining, or red heart map pin & earthen kulhad chai for travel).
-   - HeroTake's `convert_black_bg_to_alpha` automatically strips the black background into a 32-bit transparent PNG, preserving warm neon bloom and soft edge roll-off.
-   - If running fully offline or procedurally, it renders the built-in `creative_glow` style (calligraphic script header + curved swoosh underline + warm neon bloom + sparkle star accents).
+   - **Approach 1 (Surroundings-Aware AI Bespoke 3D Title Generator)**:
+     * **Environment Perception**: Audits the background video frame to detect ambient lighting temperature (warm amber incandescent, cool daylight, moody neon), architectural textures (stone, timber, concrete, greenery), and negative space.
+     * **Material & Color Harmonization**: Synthesizes 3D letterforms with materials (ivory ceramic, polished lacquer, champagne gold bevels) and backlight glows that directly harmonize with the real environment.
+     * **Viral 3D Die-Cut Badge Craftsmanship**: Enforces dimensional 3D depth, specular highlights, drop-shadow separation, and authentic culinary/cultural motifs (e.g. handcrafted chopsticks, traditional Kamon crests, folding fans, glowing lanterns) over flat, generic text.
+     * **Un-premultiplied Alpha Matting**: HeroTake's `convert_black_bg_to_alpha` automatically strips the pure pitch-black background into a 32-bit transparent PNG, preserving warm neon bloom and soft edge roll-off without dark edge fringing.
+     * If running fully offline or procedurally, it renders the built-in `creative_glow` style (calligraphic script header + curved swoosh underline + warm neon bloom + sparkle star accents).
 
 2. **Tier 2 (Rest of Overlays — Context, Subtitles, Location & Step Badges)**:
    - **Approach 2 (Procedural Multi-Layer Compositor)**: For all secondary cuts, context callouts, recipe step timers, and location tags, HeroTake renders fast (<30ms), clean, content-adaptive cards with subtle drop shadows and strict safe-zone alignment.
