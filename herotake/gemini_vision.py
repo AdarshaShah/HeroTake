@@ -4,9 +4,9 @@ import cv2
 import base64
 import numpy as np
 
-def sample_clip_keyframes(video_path, num_samples=4):
+def sample_clip_keyframes(video_path, num_samples=None, fps_sample=4.0, max_samples=24):
     """
-    Extracts evenly spaced keyframe images from a video clip.
+    Extracts keyframe images from a video clip defaulting to 4 FPS (250ms cadence).
     Returns a list of OpenCV BGR images and timestamps.
     """
     cap = cv2.VideoCapture(video_path)
@@ -21,7 +21,13 @@ def sample_clip_keyframes(video_path, num_samples=4):
         cap.release()
         return [], []
         
-    indices = np.linspace(0, max(0, total_frames - 1), num_samples, dtype=int)
+    if num_samples is None:
+        target_count = int(round(duration * fps_sample))
+        actual_samples = min(max_samples, max(4, target_count))
+    else:
+        actual_samples = num_samples
+
+    indices = np.linspace(0, max(0, total_frames - 1), actual_samples, dtype=int)
     frames = []
     timestamps = []
     

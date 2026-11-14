@@ -18,9 +18,10 @@ try:
     from .analyzer import (
         get_clip_metadata, classify_camera_hardware,
         find_all_highlight_windows, detect_video_color_flatness,
-        sec_to_smpte_timecode
+        sec_to_smpte_timecode, compute_multi_vector_shot_score
     )
     from .keyframe_extractor import extract_clip_keyframes
+    from .audio_scanner import scan_clip_audio_context
     from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
     from .overlay_engine import generate_project_overlays
     from .resolve_generator import build_resolve_package
@@ -30,9 +31,10 @@ except ImportError:
     from herotake.analyzer import (
         get_clip_metadata, classify_camera_hardware,
         find_all_highlight_windows, detect_video_color_flatness,
-        sec_to_smpte_timecode
+        sec_to_smpte_timecode, compute_multi_vector_shot_score
     )
     from herotake.keyframe_extractor import extract_clip_keyframes
+    from herotake.audio_scanner import scan_clip_audio_context
     from herotake.narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
     from herotake.overlay_engine import generate_project_overlays
     from herotake.resolve_generator import build_resolve_package
@@ -44,23 +46,38 @@ def analyze_clip_worker(clip_path, min_aesthetic_score, min_dur, max_dur, use_ge
         return None
     hw_class = classify_camera_hardware(meta)
     
-    peaks = find_all_highlight_windows(
+    # 1. Visual Highlight Detection (Visuals lead)
+    raw_peaks = find_all_highlight_windows(
         clip_path,
         min_score_threshold=min_aesthetic_score,
         min_duration=min_dur,
         max_duration=max_dur
     )
     
+    # 2. Multimodal Gemini Vision (if enabled)
     gemini_info = None
     if use_gemini:
         gemini_info = analyze_clip_with_gemini(clip_path, meta)
+        
+    # 3. Acoustic Vector Telemetry (Informative vector, NOT decision factor)
+    try:
+        audio_ctx = scan_clip_audio_context(clip_path, meta)
+    except Exception:
+        audio_ctx = None
+        
+    # 4. Multi-Vector Composite Scoring
+    multi_vector_peaks = []
+    for st, et, v_sc in raw_peaks:
+        mv_sc = compute_multi_vector_shot_score(v_sc, audio_ctx, gemini_info)
+        multi_vector_peaks.append((st, et, mv_sc))
         
     return {
         "clip_path": clip_path,
         "filename": os.path.basename(clip_path),
         "metadata": meta,
         "hardware": hw_class,
-        "peaks": peaks,
+        "peaks": multi_vector_peaks if multi_vector_peaks else raw_peaks,
+        "audio_context": audio_ctx,
         "gemini_info": gemini_info
     }
 
@@ -94,13 +111,14 @@ def main():
     inspect_parser = subparsers.add_parser("inspect", help="Inspect video files and camera hardware profiles")
     inspect_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
     
-    # 2. extract_keyframes
-    keyframe_parser = subparsers.add_parser("extract_keyframes", help="Extract storyboards with adaptive sampling and candidate peaks")
+    # 2. extract_keyframes (alias: extract)
+    keyframe_parser = subparsers.add_parser("extract_keyframes", aliases=["extract"], help="Extract storyboards with adaptive sampling and candidate peaks")
     keyframe_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
     keyframe_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
     keyframe_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio canvas")
     keyframe_parser.add_argument("--chunk_duration", type=float, default=15.0, help="Maximum video duration per chapter page (default: 15.0s)")
-    keyframe_parser.add_argument("--fps", type=float, default=None, help="Storyboard sampling rate (e.g. 2.0 for 2 fps, default: adaptive 2 FPS on action, 1 FPS on ambient)")
+    keyframe_parser.add_argument("--fps", type=float, default=4.0, help="Storyboard sampling rate (default: 4.0 for 4 FPS / 250ms cadence)")
+    keyframe_parser.add_argument("--density", type=str, choices=["ultra", "high", "medium", "standard"], default="ultra", help="Storyboard density: 'ultra' (96 cells, 24s @ 4 FPS), 'high' (48 cells), 'medium' (36 cells), 'standard' (12 cells)")
     keyframe_parser.add_argument("--min_aesthetic_score", type=float, default=75.0, help="Minimum aesthetic score threshold")
     keyframe_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
     keyframe_parser.add_argument("--workers", type=int, default=4, help="Worker threads")
@@ -111,6 +129,7 @@ def main():
     analyze_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
     analyze_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
     analyze_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
+    analyze_parser.add_argument("--vo", type=str, default=None, help="Path to recorded human voiceover audio file (.mp3 / .wav)")
     analyze_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode: 'vo' (voiceover + music), 'music_only', or 'preview'")
     analyze_parser.add_argument("--target_duration", type=float, default=30.0, help="Target reel duration in seconds (default: 30.0s, optimal for >70%% APV & high loop retention)")
     analyze_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Primary aspect ratio")
@@ -126,6 +145,7 @@ def main():
     resolve_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
     resolve_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
     resolve_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
+    resolve_parser.add_argument("--vo", type=str, default=None, help="Path to recorded human voiceover audio file (.mp3 / .wav)")
     resolve_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode")
     resolve_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
     resolve_parser.add_argument("--fps", type=float, default=60.0, help="Target timeline frame rate (default: 60.0 fps)")
@@ -157,6 +177,7 @@ def main():
     conform_parser.add_argument("--output", type=str, default=".", help="Project output directory")
     conform_parser.add_argument("--channel", type=str, default="disha", help="Channel profile (disha vs chopchop)")
     conform_parser.add_argument("--music", type=str, default=None, help="Optional background music path")
+    conform_parser.add_argument("--vo", type=str, default=None, help="Optional recorded voiceover path (.mp3 / .wav)")
 
     # 11. demo (Quick 5-Second Smoke Test)
     demo_parser = subparsers.add_parser("demo", help="Generate synthetic media and run a 5-second end-to-end smoke test")
@@ -205,8 +226,8 @@ def main():
         print(f"  • Handheld Stabilization:    {stabilize_count} clips flagged for DaVinci GPU Stabilizer\n")
         return
 
-    # ACTION 2: EXTRACT KEYFRAMES
-    elif args.command == "extract_keyframes":
+    # ACTION 2: EXTRACT KEYFRAMES (OR EXTRACT ALIAS)
+    elif args.command in ("extract_keyframes", "extract"):
         files = discover_video_files(target_dir)
         files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
         print(f"\n[KEYFRAMES] Extracting storyboards for {len(files)} clips across directory tree (largest to smallest)...")
@@ -218,7 +239,8 @@ def main():
             chunk_duration=args.chunk_duration,
             min_aesthetic_score=args.min_aesthetic_score,
             workers=args.workers,
-            fps_sample=args.fps
+            fps_sample=args.fps,
+            density=args.density
         )
         print(f"[SUCCESS] Storyboards saved to: {os.path.join(ai_edits_dir, 'temp_keyframes')}")
         return
@@ -374,6 +396,12 @@ def main():
                         act_et = round(st + dur, 2)
                         
                         if (accumulated_dur + dur) <= (args.target_duration + 3.0) or len(selected_segments) < 3:
+                            actx = r.get("audio_context") or {}
+                            avec = actx.get("acoustic_vector") or {}
+                            seg_action = avec.get("audio_action", "ambient")
+                            seg_cat = avec.get("broll_audio_category", "pure_ambient")
+                            is_lcut = avec.get("is_l_cut_candidate", False) or (seg_action == "spotlight_lcut")
+                            
                             seg_entry = {
                                 "sequence": seq_num,
                                 "filename": r['filename'],
@@ -383,7 +411,11 @@ def main():
                                 "duration_sec": dur,
                                 "aesthetic_score": sc,
                                 "role": role,
-                                "ai_vision": r['gemini_info']
+                                "ai_vision": r['gemini_info'],
+                                "audio_action": seg_action,
+                                "audio_category": seg_cat,
+                                "is_l_cut_candidate": is_lcut,
+                                "acoustic_vector": avec
                             }
                             selected_segments.append(seg_entry)
                             accumulated_dur += dur
@@ -409,6 +441,21 @@ def main():
                 if os.path.exists(cp2):
                     music_file = cp2
                     break
+
+        vo_file = getattr(args, 'vo', None)
+        if not vo_file:
+            for cand in ["voiceover.mp3", "voiceover.wav", "vo.mp3", "vo.wav", "narration.mp3", "narration.wav"]:
+                cp = os.path.join(target_dir, cand)
+                if os.path.exists(cp):
+                    vo_file = cp
+                    break
+                cp2 = os.path.join(ai_edits_dir, cand)
+                if os.path.exists(cp2):
+                    vo_file = cp2
+                    break
+
+        if vo_file and os.path.exists(vo_file):
+            print(f"\n[VOICEOVER] Ingesting recorded human voiceover (Track A1): {os.path.basename(vo_file)}...")
 
         timeline_fps = getattr(args, 'fps', 60.0)
         if music_file and os.path.exists(music_file):
@@ -446,6 +493,7 @@ def main():
             aspect=args.aspect,
             timeline_res=timeline_res,
             music_path=music_file,
+            vo_path=vo_file,
             audio_mode=audio_mode_val,
             channel=channel_val,
             custom_markers=custom_markers_val
@@ -661,7 +709,7 @@ def main():
         from .drift_resolve_bridge import conform_drift_to_resolve
         out_dir = os.path.abspath(args.output)
         print(f"\n[CONFORM] Reading locked cuts from CutWire Drift MCP...")
-        pkg, err = conform_drift_to_resolve(out_dir, channel=args.channel, music_path=args.music)
+        pkg, err = conform_drift_to_resolve(out_dir, channel=args.channel, music_path=args.music, vo_path=args.vo)
         if err:
             print(f"❌ Conform failed: {err}")
             sys.exit(1)

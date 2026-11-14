@@ -211,6 +211,14 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
             )
             format_ids.add(fmt_id)
             
+        audio_mode = timeline_cfg.get("audio_mode", "vo")
+        # Check if this clip has audio to preserve on Track A2 (Type 2 Diegetic Foley, Type 3 Candid Banter, or camera audio modes)
+        has_cam_audio = "1" if (audio_mode in ("preview", "cam_audio", "hybrid") or any(
+            (os.path.basename(seg.get("clip_path", "")) == os.path.basename(clip_path) or seg.get("clip_filename") == os.path.basename(clip_path)) and 
+            (seg.get("audio_action") in ("spotlight_lcut", "foley_texture") or seg.get("audio_category") in ("candid_reaction", "diegetic_foley") or seg.get("is_l_cut_candidate"))
+            for seg in timeline_cfg.get("segments", [])
+        )) else "0"
+
         ET.SubElement(
             resources, "asset",
             id=res_id,
@@ -220,7 +228,7 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
             duration=format_fcpxml_time(clip_frames, clip_fps),
             start="0s",
             hasVideo="1",
-            hasAudio="1"
+            hasAudio=has_cam_audio
         )
         
     # Asset resources for PNG Overlays (only if image text_mode)
@@ -314,21 +322,11 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
             format="r_format"
         )
 
-        # Attach Music on Track A2 (lane="-2") and Voiceover on Track A1 (lane="-1") on first clip
+        # 3-Track Sound Hierarchy on Timeline:
+        # Track A1: Voiceover Spine (lane="-1")
+        # Track A2: Ambient Foley & Live Reaction (lane="-2", attached per clip below)
+        # Track A3: Background Music Bed (lane="-3")
         if idx == 0:
-            music_p = timeline_cfg.get("music_path")
-            if music_p and os.path.exists(music_p):
-                music_aid = asset_id_map.get(music_p)
-                if music_aid:
-                    ET.SubElement(
-                        clip_elem, "asset-clip",
-                        lane="-2",
-                        ref=music_aid,
-                        name=os.path.basename(music_p),
-                        offset=start_time_str,
-                        start="0s",
-                        duration=format_fcpxml_time(total_frames, int_fps)
-                    )
             vo_p = timeline_cfg.get("vo_path")
             if vo_p and os.path.exists(vo_p):
                 vo_aid = asset_id_map.get(vo_p)
@@ -340,8 +338,93 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
                         name=os.path.basename(vo_p),
                         offset=start_time_str,
                         start="0s",
-                        duration=format_fcpxml_time(total_frames, int_fps)
+                        duration=format_fcpxml_time(total_frames, int_fps),
+                        audioRole="dialogue"
                     )
+            music_p = timeline_cfg.get("music_path")
+            if music_p and os.path.exists(music_p):
+                music_aid = asset_id_map.get(music_p)
+                if music_aid:
+                    ET.SubElement(
+                        clip_elem, "asset-clip",
+                        lane="-3",
+                        ref=music_aid,
+                        name=os.path.basename(music_p),
+                        offset=start_time_str,
+                        start="0s",
+                        duration=format_fcpxml_time(total_frames, int_fps),
+                        audioRole="music"
+                    )
+
+        # Track A2 (lane="-2"): Live Camera Audio & B-Roll Speech Alignment
+        # - Type 3 (Candid Banter / L-Cut): Attach at 0dB (unscripted chemistry featured, studio VO pauses)
+        # - Type 2 (Diegetic Foley): Attach at -15dB (atmospheric location realism under VO)
+        # - Type 1 (Production Noise): Muted (zero audio attached or volume muted)
+        seg_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action")
+        seg_cat = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category")
+        is_lcut_seg = seg.get("is_l_cut_candidate") or seg.get("acoustic_vector", {}).get("is_l_cut_candidate", False) or (seg_action == "spotlight_lcut")
+
+        if is_lcut_seg or seg_cat == "candid_reaction":
+            # Type 3: Spotlight L-Cut at 0dB on Track A2
+            live_a = ET.SubElement(
+                clip_elem, "asset-clip",
+                lane="-2",
+                ref=asset_id,
+                name=f"Live Banter: {os.path.basename(clip_path)}",
+                offset=start_time_str,
+                start=start_time_str,
+                duration=format_fcpxml_time(dur_frames, int_fps),
+                audioRole="dialogue"
+            )
+            ET.SubElement(live_a, "adjust-volume", amount="0dB")
+            ET.SubElement(
+                clip_elem, "marker",
+                start=start_time_str,
+                duration=f"1/{int_fps}s",
+                value="🎙️ CANDID BANTER (L-Cut)",
+                note="Feature live camera dialogue (0dB) on Track A2. Studio Voiceover paused."
+            )
+        elif seg_action == "foley_texture" or seg_cat == "diegetic_foley":
+            # Type 2: Diegetic Foley dipped to -15dB on Track A2
+            live_a = ET.SubElement(
+                clip_elem, "asset-clip",
+                lane="-2",
+                ref=asset_id,
+                name=f"Foley: {os.path.basename(clip_path)}",
+                offset=start_time_str,
+                start=start_time_str,
+                duration=format_fcpxml_time(dur_frames, int_fps),
+                audioRole="effects"
+            )
+            ET.SubElement(live_a, "adjust-volume", amount="-15dB")
+            ET.SubElement(
+                clip_elem, "marker",
+                start=start_time_str,
+                duration=f"1/{int_fps}s",
+                value="🍃 DIEGETIC FOLEY (-15dB)",
+                note="Keep Track A2 at -15dB under Voiceover as environmental atmospheric texture."
+            )
+        elif seg_action == "mute" or seg_cat == "production_noise":
+            # Type 1: Production Noise (Marked to verify muted status)
+            ET.SubElement(
+                clip_elem, "marker",
+                start=start_time_str,
+                duration=f"1/{int_fps}s",
+                value="🔇 MUTE CAMERA MIC",
+                note="Production noise / camera handling chatter. Track A2 muted."
+            )
+        elif audio_mode in ("preview", "cam_audio", "hybrid"):
+            # Preview mode attaches standard camera audio on Track A2
+            ET.SubElement(
+                clip_elem, "asset-clip",
+                lane="-2",
+                ref=asset_id,
+                name=f"Cam Audio: {os.path.basename(clip_path)}",
+                offset=start_time_str,
+                start=start_time_str,
+                duration=format_fcpxml_time(dur_frames, int_fps),
+                audioRole="effects"
+            )
         
         # Add Transform if present (or auto-inject 1.18x Punch Cut on Pattern Interrupts)
         transform = seg.get("transform")
@@ -355,9 +438,9 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
             scale = transform.get("scale", "1 1")
             ET.SubElement(clip_elem, "adjust-transform", position=pos, anchor=anchor, scale=scale)
         
-        # Add Voiceover Marker if defined for this cut
+        # Add Voiceover Marker if defined for this cut (skip if this cut is a live candid banter spotlight)
         vo_line = seg.get("voiceover_line")
-        if vo_line:
+        if vo_line and "[LIVE CANDID BANTER" not in vo_line:
             ET.SubElement(
                 clip_elem, "marker",
                 start=start_time_str,
@@ -502,16 +585,160 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
         
     return output_filepath
 
+def generate_remotion_spec(timeline_cfg, output_filepath, target_fps=60.0, width=1080, height=1920):
+    """
+    Generates a deterministic Remotion Composition JSON specification (remotion_timeline.json).
+    Enables zero-friction programmatic video rendering in Remotion / React:
+    - Exact frame numbers (start, duration, inFrame, outFrame)
+    - Video track clips
+    - Overlay assets
+    - Audio stems (music, VO)
+    """
+    int_fps = int(round(target_fps)) if round(target_fps) > 0 else 60
+    segments = timeline_cfg.get("segments", [])
+    overlays = timeline_cfg.get("overlays", [])
+    music_file = timeline_cfg.get("music_path") or timeline_cfg.get("music_file")
+    
+    total_duration_frames = sum(s.get("duration_frames", int(round(s.get("duration_sec", 2.0) * int_fps))) for s in segments)
+    
+    video_track = []
+    acc_frames = 0
+    for idx, seg in enumerate(segments):
+        clip_path = seg.get("clip_path") or seg.get("filename", "")
+        dur_f = seg.get("duration_frames", int(round(seg.get("duration_sec", 2.0) * int_fps)))
+        in_sec = float(seg.get("start_sec", 0.0))
+        in_f = int(round(in_sec * int_fps))
+        out_f = in_f + dur_f
+        
+        video_track.append({
+            "index": idx,
+            "filename": os.path.basename(clip_path),
+            "src": clip_path,
+            "from": acc_frames,
+            "durationInFrames": dur_f,
+            "inFrame": in_f,
+            "outFrame": out_f,
+            "role": seg.get("role", f"Cut {idx+1}")
+        })
+        acc_frames += dur_f
+        
+    overlay_track = []
+    for o_idx, ov in enumerate(overlays):
+        ov_path = ov.get("filepath") or ov.get("path", "")
+        rec_f = ov.get("record_frame", 0)
+        dur_f = ov.get("duration_frames", int_fps * 2)
+        overlay_track.append({
+            "index": o_idx,
+            "filename": os.path.basename(ov_path),
+            "src": ov_path,
+            "from": rec_f,
+            "durationInFrames": dur_f,
+            "headline": ov.get("headline", ""),
+            "subline": ov.get("subline", "")
+        })
+        
+    audio_tracks = []
+    # Track A1: Voiceover Spine
+    vo_file = timeline_cfg.get("vo_path")
+    if vo_file and os.path.exists(vo_file):
+        audio_tracks.append({
+            "track": 1,
+            "name": "Track A1: Voiceover Spine",
+            "type": "voiceover",
+            "filename": os.path.basename(vo_file),
+            "src": os.path.abspath(vo_file),
+            "from": 0,
+            "durationInFrames": total_duration_frames,
+            "volume": 1.0
+        })
+
+    # Track A2: Ambient Foley & Live Reaction (B-Roll Speech Alignment)
+    camera_audio_clips = []
+    c_acc_frames = 0
+    for idx, seg in enumerate(segments):
+        clip_path = seg.get("clip_path") or seg.get("filename", "")
+        dur_f = seg.get("duration_frames", int(round(seg.get("duration_sec", 2.0) * int_fps)))
+        in_sec = float(seg.get("start_sec", 0.0))
+        in_f = int(round(in_sec * int_fps))
+        out_f = in_f + dur_f
+        
+        seg_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action", "ambient")
+        seg_cat = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category", "pure_ambient")
+        is_lcut = seg.get("is_l_cut_candidate") or (seg_action == "spotlight_lcut")
+        
+        vol = 0.0
+        if is_lcut or seg_cat == "candid_reaction":
+            vol = 1.0  # 0dB dialogue spotlight
+        elif seg_action == "foley_texture" or seg_cat == "diegetic_foley":
+            vol = 0.18 # -15dB environmental foley
+        elif timeline_cfg.get("audio_mode") in ("preview", "cam_audio", "hybrid"):
+            vol = 0.80
+            
+        camera_audio_clips.append({
+            "index": idx,
+            "filename": os.path.basename(clip_path),
+            "src": clip_path,
+            "from": c_acc_frames,
+            "durationInFrames": dur_f,
+            "inFrame": in_f,
+            "outFrame": out_f,
+            "category": seg_cat,
+            "action": seg_action,
+            "volume": vol
+        })
+        c_acc_frames += dur_f
+        
+    audio_tracks.append({
+        "track": 2,
+        "name": "Track A2: Ambient Foley & Live Reaction",
+        "type": "camera_live_audio",
+        "items": camera_audio_clips
+    })
+
+    # Track A3: Background Music Bed
+    if music_file and os.path.exists(music_file):
+        audio_tracks.append({
+            "track": 3,
+            "name": "Track A3: Music Bed",
+            "type": "music_bed",
+            "filename": os.path.basename(music_file),
+            "src": os.path.abspath(music_file),
+            "from": 0,
+            "durationInFrames": total_duration_frames,
+            "volume": 0.20 if vo_file else 0.85
+        })
+        
+    spec = {
+        "version": "1.0.0",
+        "format": "remotion-composition",
+        "fps": int_fps,
+        "width": width,
+        "height": height,
+        "durationInFrames": total_duration_frames,
+        "durationSec": round(total_duration_frames / int_fps, 2),
+        "tracks": {
+            "video": video_track,
+            "overlays": overlay_track,
+            "audio": audio_tracks
+        }
+    }
+    
+    with open(output_filepath, "w", encoding="utf-8") as f:
+        json.dump(spec, f, indent=2)
+        
+    return output_filepath
+
+
 # Note: DaVinci Resolve Master Timeline assembly is handled via native FCPXML 1.10
 # (generate_fcpxml_timeline), and live sync is handled via Alt+A / Alt+R hotkeys.
 
 def build_resolve_package(
-    footage_files,
-    segments,
-    overlays,
-    script_data,
-    color_profiles,
-    output_dir,
+    footage_files=None,
+    segments=None,
+    overlays=None,
+    script_data=None,
+    color_profiles=None,
+    output_dir=None,
     project_title="AI_Cinematic_Reel",
     target_fps=60.0,
     aspect="9:16",
@@ -522,8 +749,16 @@ def build_resolve_package(
     Compiles the complete DaVinci Resolve Free & Studio package inside the project archive:
     - project_timeline.fcpxml (FCPXML 1.10 Master Timeline)
     - project_markers.edl (CMX 3600 marker cues)
+    - remotion_timeline.json (Deterministic Remotion Composition Spec)
     - Synchronized via Alt+A (Forward Sync) and Alt+R (Reverse Sync)
     """
+    footage_files = footage_files or []
+    segments = segments or []
+    overlays = overlays or []
+    script_data = script_data or {}
+    color_profiles = color_profiles or {}
+    output_dir = output_dir or "."
+
     os.makedirs(output_dir, exist_ok=True)
     deliveries_dir = os.path.join(output_dir, "Deliveries")
     os.makedirs(deliveries_dir, exist_ok=True)
@@ -541,16 +776,53 @@ def build_resolve_package(
         dur_frames = seg["duration_frames"]
         rec_sec = float(seg.get("start_sec", 0.0))
         
-        # 1. Cyan Marker: Voiceover Narration Cue
-        markers.append({
-            "frame": rec_frame,
-            "time_sec": round(rec_frame / target_fps, 3),
-            "color": "Cyan",
-            "name": f"VO Cue #{seg.get('sequence', 1)}: {seg.get('role', 'Scene')}",
-            "note": f"Tone: {seg.get('vocal_tone', 'Warm')}\n\"{seg.get('suggested_voiceover', '')}\"",
-            "duration": 1,
-            "customData": seg.get("suggested_voiceover", "")
-        })
+        # 1. Voiceover vs Candid Banter Marker
+        seg_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action")
+        seg_cat = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category")
+        is_lcut_seg = seg.get("is_l_cut_candidate") or seg.get("acoustic_vector", {}).get("is_l_cut_candidate", False) or (seg_action == "spotlight_lcut")
+        vo_text = seg.get("suggested_voiceover", "")
+
+        if is_lcut_seg or seg_cat == "candid_reaction" or "[LIVE CANDID BANTER" in vo_text:
+            # Yellow Marker: Candid Banter / L-Cut
+            markers.append({
+                "frame": rec_frame,
+                "time_sec": round(rec_frame / target_fps, 3),
+                "color": "Yellow",
+                "name": f"🎙️ Candid Banter (L-Cut) #{seg.get('sequence', 1)}",
+                "note": "Feature live camera audio at 0dB on Track A2. Studio Voiceover paused.",
+                "duration": dur_frames,
+                "customData": "LIVE_CANDID_BANTER"
+            })
+        else:
+            # 1. Cyan Marker: Voiceover Narration Cue
+            markers.append({
+                "frame": rec_frame,
+                "time_sec": round(rec_frame / target_fps, 3),
+                "color": "Cyan",
+                "name": f"VO Cue #{seg.get('sequence', 1)}: {seg.get('role', 'Scene')}",
+                "note": f"Tone: {seg.get('vocal_tone', 'Warm')}\n\"{vo_text}\"",
+                "duration": 1,
+                "customData": vo_text
+            })
+            
+        if seg_action == "foley_texture" or seg_cat == "diegetic_foley":
+            markers.append({
+                "frame": rec_frame + 2,
+                "time_sec": round((rec_frame + 2) / target_fps, 3),
+                "color": "Green",
+                "name": f"🍃 Diegetic Foley (-15dB) #{seg.get('sequence', 1)}",
+                "note": "Keep Track A2 at -15dB under Voiceover as environmental atmospheric texture.",
+                "duration": 1
+            })
+        elif seg_action == "mute" or seg_cat == "production_noise":
+            markers.append({
+                "frame": rec_frame + 2,
+                "time_sec": round((rec_frame + 2) / target_fps, 3),
+                "color": "White",
+                "name": f"🔇 Mute Camera Mic #{seg.get('sequence', 1)}",
+                "note": "Production noise / camera handling chatter. Track A2 muted.",
+                "duration": 1
+            })
         
         # 1b. Orange Marker: Pattern Interrupt (Scale Punch & Sound Riser)
         role_str = str(seg.get('role', '')).lower()
@@ -694,7 +966,10 @@ def build_resolve_package(
             "voiceover_line": s.get("suggested_voiceover", ""),
             "scene_description": s.get("visual_description", ""),
             "role": s.get("role", ""),
-            "is_pattern_interrupt": s.get("is_pattern_interrupt", False)
+            "is_pattern_interrupt": s.get("is_pattern_interrupt", False),
+            "audio_action": s.get("audio_action", s.get("acoustic_vector", {}).get("audio_action", "ambient")),
+            "audio_category": s.get("audio_category", s.get("acoustic_vector", {}).get("broll_audio_category", "pure_ambient")),
+            "is_l_cut_candidate": s.get("is_l_cut_candidate", s.get("acoustic_vector", {}).get("is_l_cut_candidate", False))
         })
         if s.get("transform"):
             timeline_segments[-1]["transform"] = s["transform"]
@@ -765,6 +1040,11 @@ def build_resolve_package(
     edl_path = os.path.join(output_dir, "project_markers.edl")
     if timelines:
         generate_edl_markers(timelines[0].get("markers", []), edl_path, fps=target_fps)
+        
+    # Generate Deterministic Remotion Composition Spec (for programmatic React rendering)
+    remotion_path = os.path.join(output_dir, "remotion_timeline.json")
+    if timelines:
+        generate_remotion_spec(timelines[0], remotion_path, target_fps=target_fps, width=tl_width, height=tl_height)
         
     # Generate YouTube Shorts & Instagram Reels Social Publishing Suite
     try:

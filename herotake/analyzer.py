@@ -481,8 +481,8 @@ def find_cv_highlight_window(video_path, target_duration=2.0, min_duration=1.0, 
         cap.release()
         return 0.0, round(duration, 2), 0.0
         
-    # Sampling interval
-    sample_interval = 1.0
+    # Sampling interval: 4 FPS (250ms cadence) default
+    sample_interval = float(DEFAULT_CONFIG.get("sample_interval", 0.25))
     step = max(1, int(round(fps * sample_interval)))
     scores = []
     timestamps = []
@@ -549,8 +549,8 @@ def find_all_highlight_windows(video_path, min_score_threshold=75.0, min_duratio
         cap.release()
         return []
         
-    # Constant 1 frame per second sampling
-    sample_interval = 1.0
+    # High-Density 4 FPS (250ms cadence) sampling for micro-expression & peak highlight capture
+    sample_interval = float(DEFAULT_CONFIG.get("sample_interval", 0.25))
     step = max(1, int(round(fps * sample_interval)))
     scores = []
     timestamps = []
@@ -582,7 +582,7 @@ def find_all_highlight_windows(video_path, min_score_threshold=75.0, min_duratio
     if not scores:
         return []
         
-    smooth_win = max(1, int(round(2.5 / sample_interval)))
+    smooth_win = max(1, int(round(1.0 / sample_interval)))
     smoothed = np.convolve(scores, np.ones(smooth_win)/smooth_win, mode='same')
     
     peak_windows = []
@@ -638,4 +638,36 @@ def find_all_highlight_windows(video_path, min_score_threshold=75.0, min_duratio
                 peak_windows.append((round(best_st, 2), best_et, round(best_score, 2)))
             
     return peak_windows
+
+def compute_multi_vector_shot_score(visual_score, acoustic_ctx=None, gemini_vision=None, weight_visual=0.60, weight_acoustic=0.25, weight_pacing=0.15):
+    """
+    Computes a composite multi-vector shot score:
+    - S_visual (0-100): Framing, sharpness, exposure, motion dynamics, and face aesthetics (Primary Driver).
+    - S_acoustic (0-100): Acoustic clarity, Foley texture, SNR, and authentic laughter/banter.
+      * CRITICAL LAW: Silence or ambient presence receives baseline ~82.0, never a penalty.
+    - S_pacing (0-100): Narrative fit, duration suitability, retention pacing.
+    
+    AUDIO IS AN INFORMATIVE FEATURE VECTOR, NEVER THE SOLE DECISION FACTOR OR VETO!
+    """
+    v_score = float(visual_score) if visual_score is not None else 80.0
+    
+    # Extract acoustic score
+    if acoustic_ctx and isinstance(acoustic_ctx, dict):
+        ac_vec = acoustic_ctx.get("acoustic_vector", {})
+        a_score = float(ac_vec.get("acoustic_score", acoustic_ctx.get("acoustic_score", 82.0)))
+    else:
+        a_score = 82.0 # Neutral baseline
+        
+    # Gemini AI Multimodal Vision boost if present
+    g_boost = 0.0
+    if gemini_vision and isinstance(gemini_vision, dict):
+        g_aesthetic = gemini_vision.get("aesthetic_score")
+        if g_aesthetic is not None:
+            g_boost = (float(g_aesthetic) - 80.0) * 0.25
+            
+    p_score = 85.0 # Pacing baseline
+    
+    composite = (v_score * weight_visual) + (a_score * weight_acoustic) + (p_score * weight_pacing) + g_boost
+    return round(min(100.0, max(0.0, composite)), 2)
+
 

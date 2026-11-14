@@ -60,12 +60,24 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
         score = float(seg.get('aesthetic_score') if seg.get('aesthetic_score') is not None else 85.0)
         ai_vision = seg.get('ai_vision')
         
-        # Determine YouTube Shorts retention role based on timeline position & sequence
+        # Check B-roll Spoken Audio Alignment (Type 1: Mute, Type 2: Foley, Type 3: Candid L-Cut)
+        audio_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action")
+        audio_category = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category")
+        is_lcut = seg.get("is_l_cut_candidate") or seg.get("acoustic_vector", {}).get("is_l_cut_candidate", False) or (audio_action == "spotlight_lcut")
+        
         current_time = accumulated_time
-        if seg.get('role'):
+        if is_lcut or audio_category == "candid_reaction":
+            role_name = "Candid Banter (L-Cut)"
+            vocal_tone = "Raw Unscripted Chemistry"
+            cadence_note = "Leave silent in studio VO! Live camera mic dialogue takes primary spotlight on Track A2 (0dB)."
+            narration_line = "[LIVE CANDID BANTER - Studio VO Pauses]"
+            target_words = 0
+        elif seg.get('role'):
             role_name = seg['role']
             vocal_tone = seg.get('vocal_tone', 'Warm, Intimate & Poetic')
             cadence_note = seg.get('cadence_direction', 'Spacious, natural human delivery with room for music to breathe.')
+            if audio_action == "foley_texture" or audio_category == "diegetic_foley":
+                cadence_note += " (Track A2 Foley texture active at -15dB; read voiceover clearly over atmospheric background)."
         elif idx == 0:
             role_name = "Hook Detail"
             vocal_tone = "Intimate, Curious & Warm"
@@ -92,11 +104,14 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
             cadence_note = "Smooth rhythm celebrating the craftsmanship, community, and heritage."
             
         # Word budget based on ~2.3 words per second (140 wpm)
-        target_words = max(3, int(round(duration * 2.3)))
+        if not is_lcut and audio_category != "candid_reaction":
+            target_words = max(3, int(round(duration * 2.3)))
         visual_desc = seg.get('visual_description') or get_scene_visual_summary(basename, ai_vision)
         
         # High-retention voiceover line drafts tailored to Shorts algorithm & loop architecture
-        if seg.get('suggested_voiceover'):
+        if is_lcut or audio_category == "candid_reaction":
+            narration_line = "[LIVE CANDID BANTER - Studio VO Pauses]"
+        elif seg.get('suggested_voiceover'):
             narration_line = seg['suggested_voiceover']
         elif "hook detail" in role_name.lower():
             narration_line = f"Look closely at this detail..."
@@ -197,8 +212,14 @@ def format_narrative_markdown(script_data):
         md.append(f"- **Target Words**: ~{seg['word_budget']} words")
         if seg.get("is_pattern_interrupt"):
             md.append(f"- **Attention Reset**: ⚡ *Pattern Interrupt with 1.18x Scale Punch & Visual Reset*")
-        md.append(f"\n> 🗣️ **VOICEOVER LINE**:")
-        md.append(f"> \"{seg['suggested_voiceover']}\"\n")
+        
+        vo_line = seg.get('suggested_voiceover', '')
+        if "[LIVE CANDID BANTER" in vo_line:
+            md.append(f"\n> 🎙️ **LIVE BANTER SPOTLIGHT (L-Cut - Track A2 @ 0dB)**:")
+            md.append(f"> *[DO NOT RECORD VOICEOVER HERE: Let the camera's live couple laughter and spontaneous banter play unobstructed on Track A2]*\n")
+        else:
+            md.append(f"\n> 🗣️ **VOICEOVER LINE**:")
+            md.append(f"> \"{vo_line}\"\n")
         md.append("---")
         
     return "\n".join(md)

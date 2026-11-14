@@ -68,22 +68,31 @@ flowchart TD
 
 ## ✨ Key Features
 
-### 1. In-Memory Acoustic Scanner (<30ms per clip)
-- Employs zero-dependency in-memory FFmpeg stream extraction combined with vectorized NumPy energy filtering.
-- **Accurately Classifies**:
-  - `hero_take`: Clean, fluent delivery.
-  - `hero_take_with_restart`: Automatically crops out initial stutter and isolates the final good restart window.
-  - `aborted_take`: Rejects takes cut short due to interruptions or false starts.
-  - `pure_visual_broll`: Completely protects scenic, landscape, or drone footage from speech-based scoring penalties.
+### 1. Multi-Vector Take Perception (<30ms VAD + 4 FPS Ultra Storyboards)
+- **Visuals Lead ($w_{\text{visual}} \approx 0.60$)**: Evaluates facial micro-expressions, framing, motion stability, and lighting peak aesthetics at **4 FPS (250ms cadence)** to eliminate blink artifacts and capture authentic smiles and reactions.
+- **Ultra 96-Cell Storyboard Sheets**: Generates high-density 96-cell contact sheets (24.0s @ 4 FPS per page on a 1920px canvas) with burned-in HUD timecodes and zero letterbox voids.
+- **Zero Silence Penalty**: Pure visual B-roll, nature ambiance, and visual holding poses receive a neutral acoustic baseline (82.0) with zero penalty. Trailing silence after speech never truncates visual action.
+- **B-Roll Spoken Discussion Tri-Vector Alignment**:
+  - **Type 1: Production Noise & Chatter** $\to$ Mute Track A2 (-99dB). Studio VO & Music drive cleanly.
+  - **Type 2: Environmental / Diegetic Dialogue** $\to$ Dip Track A2 to -15dB under VO for atmospheric realism.
+  - **Type 3: Candid Banter & Organic Reactions (L-Cut Gold)** $\to$ Spotlight Track A2 at 0dB, pausing studio VO so raw couple chemistry is featured unobstructed.
 
-### 2. The 1-Shot CutWire Drift Assembly
-- Builds a complete, multi-track timeline directly in **CutWire Drift** via stdio MCP in a single turn.
-- Automatically places kinetic overlays (Track 0), subtitles (Track 1), stabilized video cuts (Track 2), and ducked music (Track 3).
-- Implements two-pass keyframe stabilization (`smoothing: 25, tripod: false`) to smooth handheld camera motion without aggressive crop zoom.
+### 2. The 1-Shot CutWire Drift Assembly (5-Track Architecture)
+- Builds a complete timeline directly in **CutWire Drift** via stdio MCP in a single atomic turn across 5 dedicated tracks:
+  - **Track 0**: Branded Kinetic Overlays (Two-tier 3D / Procedural)
+  - **Track 1**: Dialog Subtitles
+  - **Track 2**: Stabilized Video Takes (two-pass keyframe smoothing 25, `tripod: false`)
+  - **Track 3**: Voiceover / Narrative Spine (with automatic `voiceover.mp3` or `vo.wav` discovery)
+  - **Track 4**: Background Music Bed (ducked dynamically under speech)
+- Implements `set_loop_work_area: true` and automatically saves `<Project_Name>.drift` bundles in the project directory.
 
-### 3. The Strict DaVinci Resolve Gate
-- DaVinci Resolve FCPXML (`project_timeline.fcpxml`) and EDL markers are compiled **ONLY** upon explicit creator command (`"move to Resolve"`).
-- Zero-gap conforming guarantees no black frames or audio drift when imported into Resolve Studio or Resolve Free.
+### 3. The Strict DaVinci Resolve & Remotion Gate
+- DaVinci Resolve FCPXML (`project_timeline.fcpxml`), EDL markers (`project_markers.edl`), and deterministic Remotion specs (`remotion_timeline.json`) are compiled **strictly and only upon explicit creator command** (`"move to Resolve"`).
+- **Strict 3-Track Sound Hierarchy**:
+  - **Track A1**: Voiceover Narrative Spine (`lane="-1"`)
+  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, with Type 3 Candid L-Cuts at 0dB and Type 2 Foley at -15dB)
+  - **Track A3**: Background Music Bed (`lane="-3"`)
+- **Resilient Fallback**: Conforming queries live Drift MCP stdio, automatically falling back to local `.drift` bundles or `directorial_plan.json` if Drift is closed.
 
 ### 4. Pluggable Channel Brand Profiles
 - Store your channel's narrative rules, host archetypes, vocal rhythm, and visual aesthetics in modular Markdown profiles (`profiles/channels/`):

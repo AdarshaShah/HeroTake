@@ -111,6 +111,10 @@ DEFAULT_CONFIG = {
     "aspect": "9:16",
     "vertical_mode": "blur",
     "target_resolution": (1080, 1920),  # 9:16 vertical reel standard
+    "sampling_fps": 4.0,                # 4 FPS (250ms cadence) standard for micro-expression capture
+    "sample_interval": 0.25,            # 250ms sample interval
+    "storybook_density": "ultra",       # 96 cells per page = 24.0s @ 4 FPS
+    "storybook_target_cells": 96,       # 96 snapshots per sheet (8x12 portrait, 6x16 landscape)
     "max_analysis_workers": 4,          # Optimized for 4-core / 8-thread Intel Core i7-1185G7 (1 worker per physical core)
     "max_render_workers": 2,            # Optimized for Intel Iris Xe dual-VDBOX QSV hardware encoding pipelines
     # Hardware Acceleration Configuration (Intel Quick Sync Video)

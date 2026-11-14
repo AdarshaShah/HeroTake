@@ -46,12 +46,19 @@ flowchart TD
 ```
 
 ### 1. The Strict 3-Stage Directorial Flow
-1. **Stage 1: Offline Audit & Ingestion**:
-   - Run `herotake extract --dir "<MEDIA_FOLDER>"` to extract 48-cell storyboard contact sheets and run the `<30ms` acoustic VAD scanner.
-   - Automatically discard bloopers, false starts, and speech hitches; isolate the **hero take**. Preserve silent scenic clips without penalty as `pure_visual_broll`.
+1. **Stage 1: Offline Audit & Ingestion (Multi-Vector Perception Engine)**:
+   - Run `herotake extract_keyframes --dir "<MEDIA_FOLDER>"` (or alias `herotake extract`) to extract **Ultra 96-cell storyboard contact sheets (24.0s @ 4 FPS / 1920px canvas)** and run the multi-vector shot perception scanner, **defaulting to 4 FPS (250ms cadence) and Ultra density everywhere**.
+   - **Multi-Vector Shot Auditing (Visuals Lead, Audio is an Informative Vector)**:
+     - **Visual Quality Vector ($V_{\text{visual}}$)**: Framing, composition, motion dynamics, exposure, and human expression are the primary drivers of candidate selection ($w_{\text{visual}} \approx 0.60$), evaluated at high temporal resolution (4 FPS) to capture the true apex of smiles, laughs, and reactions without blink artifacts.
+     - **Acoustic Context Vector ($V_{\text{acoustic}}$)**: Dialogue clarity, authentic laughter/banter, Foley, and room tone ($w_{\text{acoustic}} \approx 0.25$).
+     - **CRITICAL LAW**: Audio is an informative feature vector, **NEVER the sole decision factor or veto**. Pure scenic B-roll and visual holding poses with ambient room tone receive full neutral acoustic baselines (82.0) with zero penalty. Trailing silence after speech must NEVER truncate visual action or label a take as "aborted".
+     - **B-Roll Spoken Discussion Tri-Vector Alignment**:
+       * **Type 1: Production Noise & Accidental Chatter** (camera operator breathing, "is it recording?", gimbal handling) $\to$ **Mute Track A2** ($-\infty\text{ dB}$, EDL marker: `🔇 MUTE CAMERA MIC`). Studio Voiceover (A1) and Music (A3) drive cleanly.
+       * **Type 2: Environmental / Diegetic Dialogue** (street vendor calls, waiter, crowd murmur, temple chanting) $\to$ **Dip Track A2 to $-15\text{ dB}$** (EDL marker: `🍃 DIEGETIC FOLEY (-15dB)`) under Voiceover to add sensory atmospheric realism.
+       * **Type 3: Candid Banter & Organic Reactions (L-Cut / J-Cut Gold)** (spontaneous couple laughter, genuine jokes, unscripted reactions while filming B-roll) $\to$ **Spotlight on Track A2 at $0\text{ dB}$** (EDL marker: `🎙️ CANDID BANTER (L-Cut)`). **Pause/duck studio Voiceover (A1)** so raw couple chemistry is featured unobstructed while visuals remain on the scenic B-roll.
    - Read `retention_calibration.json` (if available from `herotake-analytics-agent`) to auto-tighten pacing around historical audience drop-off points.
    - Compile the complete directorial package: directorial plan (`directorial_plan.json`), narrative script (`narrative_script.md`), social publishing package (`youtube_social_package.md`), subtitle sidecar (`Deliveries/*.srt`), and kinetic overlays (`overlays/`).
-   - **STRICT RESOLVE GATE**: Do NOT generate `project_timeline.fcpxml` or `project_markers.edl` upfront. Resolve files are compiled ONLY upon explicit user command ("move to Resolve").
+   - **STRICT RESOLVE GATE**: Do NOT generate `project_timeline.fcpxml`, `project_markers.edl`, or `remotion_timeline.json` upfront. These files are compiled ONLY upon explicit user command ("move to Resolve").
 2. **Stage 2: 1-Shot CutWire Drift Assembly**:
    - Open and build the project directly in **CutWire Drift** in a single atomic MCP batch:
      - **Canvas Setup**: Set vertical `540x960 @ 60fps` by default for ultra-fluid playback and scrub performance (or `1920x1080 @ 60fps` for horizontal).
@@ -60,16 +67,17 @@ flowchart TD
      - **Track 1 (Subtitles)**: Import dialog subtitles trimmed to exact timeline duration.
      - **Track 2 (Hero Video Takes)**: Place all video cuts contiguously with frame-accurate trims.
      - **Stabilization (Mandatory)**: Always stabilize all video clips placed on Track 2 using Drift's two-pass stabilizer with keyframes at smoothing 25 and NO tripod locking (`stabilize_clip({mode: "keyframes", smoothing: 25, tripod: false})`) by default. Never enable `tripod: true` to prevent heavy zoom cropping and black borders.
-     - **Track 3 (Audio Track)**: Place background music bed trimmed to exact timeline duration.
+     - **Track 3 (Voiceover Track)**: Place recorded human voiceover (the narrative A-roll spine) on Track 3.
+     - **Track 4 (Music Bed Track)**: Place background music bed trimmed to exact timeline duration, ducked under speech.
      - **Bookmarks / Markers**: Add bookmarks at every cut transition, plus the closing `Loop Seam` marker.
      - **Work Area**: Set the In/Out work area to match the exact cut duration with `set_loop_work_area: true`.
      - **Project Metadata & Title**: Set the project title and author (`set_metadata`) with the proper channel/project name (e.g. `title: "Disha Diwali Raniganj"`, `author: "Disha Mil Hi Gayi"`) so it is never left as "Untitled Project".
      - **Save**: Automatically save the `.drift` project bundle with its proper name (`<Project_Name>.drift`) immediately after creation or opening.
-3. **Stage 3: Interactive Review & The Resolve Gate**:
+3. **Stage 3: Interactive Review & Deterministic Interchange Gate**:
    - Review pacing and audio waveforms interactively with the creator on the Drift timeline.
    - **Tier 1 (Social Finish)**: If the edit and pacing look great in Drift, conclude and export directly from Drift.
-   - **Tier 2 (DaVinci Resolve - GATED)**: DaVinci Resolve FCPXML (`project_timeline.fcpxml`) and EDL markers are generated **ONLY** when the creator explicitly commands: **"move to Resolve"** (or "export to Resolve").
-   - **The Drift Final State Law (Mandatory)**: When compiling `project_timeline.fcpxml` and `project_markers.edl`, **NEVER** read from the initial `directorial_plan.json`. Query the live CutWire Drift timeline directly via MCP `inspect({clips: true, detail: true})` as the absolute single source of truth. Export strictly the cuts, trims, rational frame durations (`1/60s`), and only the exact overlays active on Track 0 in Drift. Map any internal gyro-stabilization cache proxies (`edit-*.mp4`) back to original camera media, and lock the audio bed to `0s` on A1.
+   - **Tier 2 (DaVinci Resolve & Remotion Interchange - GATED)**: DaVinci Resolve FCPXML (`project_timeline.fcpxml`), EDL markers (`project_markers.edl`), and deterministic Remotion specs (`remotion_timeline.json`) are generated **ONLY** when the creator explicitly commands: **"move to Resolve"** (or "export to Resolve").
+   - **The Drift Final State Law & Resilient Fallback**: When compiling the interchange package, query the live CutWire Drift timeline directly via MCP `inspect({clips: true, detail: true})` as the primary source of truth. If Drift is closed, fall back automatically to the local `.drift` bundle or `directorial_plan.json`. Export strictly the cuts, trims, rational frame durations (`1/60s`), and overlays active on Track 0. Map any internal gyro-stabilization cache proxies (`edit-*.mp4`) back to original camera media, and lock the audio bed to `0s` on A1.
 
 ---
 

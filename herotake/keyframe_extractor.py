@@ -27,19 +27,54 @@ def format_timestamp_hud(timestamp_sec):
         s = timestamp_sec % 60
         return f"{m:02d}:{s:04.1f}s"
 
-def determine_storybook_canvas_layout(aspect="9:16", is_portrait_video=False, density="high"):
+def determine_storybook_canvas_layout(aspect="9:16", is_portrait_video=False, density="ultra"):
     """
     Returns (canvas_w, canvas_h, header_h, cols, rows, target_cells, cell_w, cell_h)
     dynamically optimized for video orientation with 0px black padding / zero letterbox voids.
 
     density options:
-    - "high" (Default): 48 snapshots per sheet (6x8 portrait, 4x12 landscape) -> 24.0s @ 0.5s cadence
-    - "medium": 36 snapshots per sheet (6x6 portrait, 4x9 landscape) -> 18.0s @ 0.5s cadence
+    - "ultra" (Default): 96 snapshots per sheet (8x12 portrait, 6x16 landscape) -> 24.0s @ 4 FPS (250ms cadence)
+    - "high": 48 snapshots per sheet (6x8 portrait, 4x12 landscape) -> 12.0s @ 4 FPS
+    - "medium": 36 snapshots per sheet (6x6 portrait, 4x9 landscape) -> 9.0s @ 4 FPS
     - "standard": 12 snapshots per sheet (3x4 portrait, 2x6 landscape) -> legacy
     """
-    header_h = 56 if density in ("high", "medium") else 44
+    header_h = 64 if density == "ultra" else (56 if density in ("high", "medium") else 44)
 
-    if density == "high":
+    if density == "ultra":
+        canvas_w = 1920 if aspect == "9:16" else 2560
+        if aspect == "9:16":
+            if is_portrait_video:
+                # 9:16 portrait video on 9:16 vertical page: 8 columns x 12 rows = 96 cells
+                cols = 8
+                rows = 12
+                cell_w = canvas_w // cols              # 240 px
+                cell_h = int(round(cell_w * 16 / 9))   # 427 px
+            else:
+                # 16:9 landscape footage on 9:16 vertical page: 6 columns x 16 rows = 96 cells
+                cols = 6
+                rows = 16
+                cell_w = canvas_w // cols              # 320 px
+                cell_h = int(round(cell_w * 9 / 16))   # 180 px
+            target_cells = cols * rows
+            canvas_h = header_h + (rows * cell_h)
+            return canvas_w, canvas_h, header_h, cols, rows, target_cells, cell_w, cell_h
+        else:
+            # 16:9 widescreen canvas
+            if is_portrait_video:
+                cols = 16
+                rows = 6
+                cell_w = canvas_w // cols              # 160 px
+                cell_h = int(round(cell_w * 16 / 9))   # 284 px
+            else:
+                cols = 12
+                rows = 8
+                cell_w = canvas_w // cols              # 213 px
+                cell_h = int(round(cell_w * 9 / 16))   # 120 px
+            target_cells = cols * rows
+            canvas_h = header_h + (rows * cell_h)
+            return canvas_w, canvas_h, header_h, cols, rows, target_cells, cell_w, cell_h
+
+    elif density == "high":
         canvas_w = 1440 if aspect == "9:16" else 1920
         if aspect == "9:16":
             if is_portrait_video:
@@ -450,11 +485,11 @@ def process_single_clip_storyboard(clip_path, idx, keyframes_dir, min_aesthetic_
     is_hdr = hw_class.get('is_hdr', False)
     canvas_w, canvas_h, header_h, cols, rows, target_cells, cell_w, cell_h = determine_storybook_canvas_layout(aspect, is_portrait_video=is_portrait, density=density)
     
-    # Storyboard Sampling Rate: Strictly 0.5s cadence (2 FPS)
+    # Storyboard Sampling Rate: Default 4 FPS (250ms cadence) for micro-expression capture
     if fps_sample is not None and float(fps_sample) > 0:
         sample_interval = 1.0 / float(fps_sample)
     else:
-        sample_interval = 0.5
+        sample_interval = 0.25 # 4 FPS standard (250ms cadence)
         
     step_frames = max(1, int(round(fps * sample_interval)))
     
@@ -583,15 +618,19 @@ def process_single_clip_storyboard(clip_path, idx, keyframes_dir, min_aesthetic_
         hdr_left = f"CLIP #{idx:02d}: {base_name}{chunk_label}"
         hdr_tag = " | HDR 10-bit" if is_hdr else ""
         hdr_sub = f"Dur: {dur_label} | {meta['width']}x{meta['height']} @ {fps:.1f}fps | Aspect: {aspect}{hdr_tag} | Grid: {cols}x{rows} ({target_cells} cells)"
-        hdr_right = f"Windows: {len(candidate_peaks)} | {len(all_cells)} Frames @ 0.5s"
+        hdr_right = f"Windows: {len(candidate_peaks)} | {len(all_cells)} Frames @ {1.0/sample_interval:.0f} FPS ({sample_interval*1000:.0f}ms)"
         
         font = cv2.FONT_HERSHEY_SIMPLEX
-        font_scale_title = 0.50 if canvas_w >= 1200 else 0.42
-        font_scale_sub = 0.38 if canvas_w >= 1200 else 0.35
-        cv2.putText(canvas, hdr_left, (12, 22), font, font_scale_title, (245, 245, 250), 1, cv2.LINE_AA)
-        cv2.putText(canvas, hdr_sub, (12, 44), font, font_scale_sub, (180, 180, 190), 1, cv2.LINE_AA)
+        font_scale_title = 0.56 if canvas_w >= 1800 else (0.50 if canvas_w >= 1200 else 0.42)
+        font_scale_sub = 0.42 if canvas_w >= 1800 else (0.38 if canvas_w >= 1200 else 0.35)
+        pad_x = 16 if canvas_w >= 1800 else 12
+        y_title = 26 if header_h >= 60 else 22
+        y_sub = 50 if header_h >= 60 else 44
+        y_right = 36 if header_h >= 60 else 32
+        cv2.putText(canvas, hdr_left, (pad_x, y_title), font, font_scale_title, (245, 245, 250), 1, cv2.LINE_AA)
+        cv2.putText(canvas, hdr_sub, (pad_x, y_sub), font, font_scale_sub, (180, 180, 190), 1, cv2.LINE_AA)
         (r_w, _), _ = cv2.getTextSize(hdr_right, font, font_scale_title, 1)
-        cv2.putText(canvas, hdr_right, (canvas_w - r_w - 12, 32), font, font_scale_title, (0, 220, 120), 1, cv2.LINE_AA)
+        cv2.putText(canvas, hdr_right, (canvas_w - r_w - pad_x, y_right), font, font_scale_title, (0, 220, 120), 1, cv2.LINE_AA)
 
         cv2.line(canvas, (0, header_h - 1), (canvas_w, header_h - 1), (50, 50, 55), 1)
 
@@ -665,10 +704,10 @@ def process_single_clip_storyboard(clip_path, idx, keyframes_dir, min_aesthetic_
     }
     return clip_entry
 
-def extract_clip_keyframes(video_files, input_dir=None, output_dir=None, aspect="9:16", chunk_duration=None, min_aesthetic_score=75.0, workers=4, fps_sample=2.0, adaptive_fps=False, density="high"):
+def extract_clip_keyframes(video_files, input_dir=None, output_dir=None, aspect="9:16", chunk_duration=None, min_aesthetic_score=75.0, workers=4, fps_sample=4.0, adaptive_fps=False, density="ultra"):
     """
     Parallel Fast Storybook Contact Sheet Generator.
-    Generates high-density chapter storyboards (>12 snapshots, default 48 cells @ 0.5s cadence)
+    Generates ultra-density chapter storyboards (96 snapshots @ 4 FPS / 0.25s cadence = 24.0s per page)
     with burned HUD timecode badges.
     Input clips are processed strictly in descending order of file size (largest to smallest)
     to maximize thread pool efficiency and eliminate tail latency.
