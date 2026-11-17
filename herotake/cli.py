@@ -203,6 +203,14 @@ def main():
     pub_parser.add_argument("--dir", type=str, default=".", help="Project directory")
     pub_parser.add_argument("--channel", type=str, default="disha", help="Target channel key (disha vs chopchop)")
     
+    # 14. audio / vault / bgm (7-Pillar Background Music Vault)
+    audio_parser = subparsers.add_parser("audio", aliases=["vault", "bgm"], help="Browse, search, and manage 7-Pillar Background Music Vault")
+    audio_parser.add_argument("--list", action="store_true", help="List registered background music tracks")
+    audio_parser.add_argument("--pillar", type=str, default=None, help="Filter by pillar (1-7, or name e.g. 'travel', 'food', 'dialogue')")
+    audio_parser.add_argument("--channel", type=str, default=None, help="Filter by channel ('disha' or 'chopchop')")
+    audio_parser.add_argument("--search", type=str, default=None, help="Search by query, tag, or scene")
+    audio_parser.add_argument("--scan", action="store_true", help="Scan Audio_Library folder for new tracks and compute audio telemetry")
+    
     args = parser.parse_args()
     if not args.command:
         parser.print_help()
@@ -1028,6 +1036,17 @@ def main():
         print("  2. Confirm your preferred title and copy.")
         print("  3. Tell agent 'confirmed, upload' to execute live publishing via Studio MCPs.")
         print("=" * 65 + "\n")
+        return
+
+    # ACTION 14: AUDIO VAULT (Background Music & Audio Management)
+    elif args.command in ("audio", "vault", "bgm"):
+        from .audio_vault import list_tracks, search_tracks, scan_and_update
+        if getattr(args, "scan", False):
+            scan_and_update()
+        elif getattr(args, "search", None):
+            search_tracks(args.search)
+        else:
+            list_tracks(pillar_filter=getattr(args, "pillar", None), channel_filter=getattr(args, "channel", None))
         return
 
 
