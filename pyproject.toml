@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "herotake"
 version = "0.1.0"
-description = "Autonomous AI Video Editing Suite: <30ms Audio VAD, CutWire Drift MCP Assembly, and Gated DaVinci Resolve Cinema Conform"
+description = "Autonomous AI Video Editing Suite: <30ms Audio VAD, Interactive HTML Clip Dashboard & Direct DaVinci Resolve Studio Assembly"
 readme = "README.md"
 authors = [
     { name = "Adarsha Shah", email = "shahadarsha@gmail.com" }

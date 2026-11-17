@@ -347,7 +347,7 @@ def convert_black_bg_to_alpha(image_input, output_png_path=None, black_threshold
     into a pristine 32-bit transparent RGBA PNG.
     - Preserves warm ambient neon glow and soft edge roll-off
     - Un-premultiplies black luminance to prevent dark edge fringing
-    - Outputs transparent RGBA PNG suitable for CutWire Drift and DaVinci Resolve
+    - Outputs transparent RGBA PNG suitable for DaVinci Resolve and video overlays
     """
     if isinstance(image_input, str):
         img = Image.open(image_input).convert("RGB")

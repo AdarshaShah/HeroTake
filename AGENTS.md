@@ -20,24 +20,20 @@ HeroTake operates on a 4-phase hybrid directorial workflow:
      - **🛑 Breakpoint 1A (Clip Selection Dashboard FIRST)**: Compile `storyboard_dashboard.html` in **Phase 1A: Clip Selection Mode** before writing the voiceover script. Creator visually reviews candidate cuts, durations, and alternates, approving clips or swapping takes (`notes.json`).
      - **🛑 Breakpoint 1B (Synchronized Voiceover Script & Teleprompter)**: Once clips are confirmed, synthesize `narrative_script.md` perfectly matched to the approved shots, and re-render `storyboard_dashboard.html` into **Phase 1B: Teleprompter Mode** for voiceover recording (`voiceover.wav`).
 
-2. **Stage 2: Post-Voiceover Assembly (Modular Route Selection)**:
-   - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), the Director prompts the creator to select an assembly path:
-     - **Route 1: CutWire Drift**: Build 1-shot rough cut in Drift (`540x960 @ 60fps`, 5 tracks). Ideal for battery conservation, fast mobile review, and instant social finish.
-     - **Route 2: DaVinci Resolve Timeline Package (FCPXML 1.10)**: Compile offline interchange bundle (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) for clean zero-hang `Alt+A` import.
-     - **Route 3: DaVinci Resolve Studio MCP (Live Session)**: Connect via live MCP stdio to active DaVinci Resolve Studio, creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and laying down the timeline automatically.
-     - **Strict Default Route Policy**: If the creator confirms voiceover without specifying an assembly path, **default strictly to Route 3 (Resolve Studio MCP)**.
-   - **No Drift Stabilization (Strict Directorial Rule)**: NEVER apply stabilization (`stabilize_clip`, smoothing, or tripod mode) to video clips in CutWire Drift. Keep raw camera motion intact and bypass Drift's stabilization engine completely to avoid unpredictable warping, edge stretching, zoom cropping, or motion artifacts.
+2. **Stage 2: Post-Voiceover DaVinci Resolve Assembly**:
+   - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve**:
+     - **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connect via live MCP stdio to active DaVinci Resolve Studio, creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline automatically.
+     - **Offline Interchange Package (FCPXML 1.10)**: If Resolve Studio is not running, compile the offline interchange bundle (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) for clean zero-hang `Alt+A` import.
    - **Strict 3-Track Sound Hierarchy**:
      - **Track A1**: Voiceover / Story Spine (`lane="-1"`)
-     - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode)
+     - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode or Foley/Banter aligned)
      - **Track A3**: Background Music Bed (`lane="-3"`, ducked dynamically under speech)
 
-3. **Stage 3: Interactive Review, Feedback Learner & Interchange Gate**:
-   - **Tier 1 (Social Finish)**: Conclude and export directly from CutWire Drift.
-   - **Tier 2 (Cinema Master & DaVinci Resolve Interchange - STRICT GATE)**: Compile `project_timeline.fcpxml`, EDL markers, and Remotion specs **ONLY** when the creator explicitly commands: `"move to Resolve"`.
+3. **Stage 3: Interactive Review & Persistent Feedback Learner**:
+   - **Direct Resolve Playback Review**: Review playback directly on the DaVinci Resolve timeline.
    - **Persistent Directorial Feedback Learner**:
      - Whenever the creator critiques an edit, requests adjustments, or modifies pacing/sound/graphics in chat:
-       1. Apply the immediate edit in the active Drift/Resolve timeline.
+       1. Apply the immediate edit in the active DaVinci Resolve timeline.
        2. Perform root-cause analysis (*reason, not just the fix*).
        3. Commit the crystallized rule to the active channel profile (`profiles/channels/<channel>.md`) under `## 🧠 Persistent Directorial Memory & Learned Rules` and update the `Directorial Feedback Changelog`.
        4. Pre-flight ingestion: All future episodes automatically ingest and obey these rules.

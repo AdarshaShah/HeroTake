@@ -39,7 +39,6 @@ Deliveries/
 autopsy/
 AI_Projects/
 AI_Edits/
-*.drift
 
 # Local Runtime IPC Dumps
 bridge_ipc/

@@ -35,7 +35,4 @@ The Director will greet you and guide you through creating your first channel pr
 No. HeroTake automatically detects Intel Quick Sync Video (QSV), NVIDIA NVENC, or Apple VideoToolbox, and gracefully falls back to CPU encoding (`libx264`/`libx265`) if no hardware GPU encoder is found.
 
 ### Do I need DaVinci Resolve Studio (paid)?
-No! HeroTake's FCPXML 1.10 and EDL generators are 100% compatible with the **free** version of DaVinci Resolve as well as DaVinci Resolve Studio.
-
-### What if I don't use CutWire Drift?
-HeroTake gracefully falls back to direct FCPXML and EDL generation on disk. You can import `project_timeline.fcpxml` directly into DaVinci Resolve, Final Cut Pro, or Adobe Premiere Pro.
+No! HeroTake's FCPXML 1.10 and EDL generators are 100% compatible with the **free** version of DaVinci Resolve as well as DaVinci Resolve Studio. When DaVinci Resolve Studio is installed, the `davinci-resolve` MCP server provides live automation.

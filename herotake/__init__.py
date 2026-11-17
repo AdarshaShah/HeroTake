@@ -1,9 +1,9 @@
 """
 HeroTake: Autonomous AI Video Editing & Directorial Suite
 - <30ms In-Memory Acoustic Scanner & Hero Take Classifier (Bloopers vs B-roll)
-- 48-Cell Storyboard Contact Sheets with HUD Timecodes
-- 1-Shot Timeline Assembly in CutWire Drift via Live MCP
-- Strictly Gated Cinema Conform to DaVinci Resolve (Zero-gap FCPXML 1.10 & CMX 3600 EDL)
+- 96-Cell Ultra Storyboard Contact Sheets with HUD Timecodes (@ 4 FPS)
+- Interactive HTML Clip Selection Dashboard & Synchronized Teleprompter
+- Direct DaVinci Resolve Studio Timeline Assembly (Live MCP & FCPXML 1.10)
 - Pluggable Creator Brand Profiles & Automated Kinetic Overlay Generator
 """
 

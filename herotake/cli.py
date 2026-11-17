@@ -175,14 +175,14 @@ def main():
     broll_parser.add_argument("--output", type=str, default=None, help="Output directory for audit report")
 
     # 8. doctor (Pre-flight System Diagnostics)
-    doctor_parser = subparsers.add_parser("doctor", help="Run pre-flight system diagnostics (FFmpeg, GPU QSV, Drift, Resolve)")
+    doctor_parser = subparsers.add_parser("doctor", help="Run pre-flight system diagnostics (FFmpeg, GPU QSV, Resolve)")
 
     # 9. install (Auto-Deploy Skills, Subagents & Resolve Scripts)
     install_parser = subparsers.add_parser("install", help="Deploy HeroTake skills and subagents into Antigravity and DaVinci Resolve")
     install_parser.add_argument("--target", type=str, default="all", choices=["all", "antigravity", "resolve"], help="Install target")
 
-    # 10. conform (Conform Drift Cuts to DaVinci Resolve FCPXML)
-    conform_parser = subparsers.add_parser("conform", help="Conform locked CutWire Drift cuts directly into DaVinci Resolve FCPXML")
+    # 10. conform (Deprecated: direct to DaVinci Resolve)
+    conform_parser = subparsers.add_parser("conform", help="Conform cuts directly into DaVinci Resolve")
     conform_parser.add_argument("--output", type=str, default=".", help="Project output directory")
     conform_parser.add_argument("--channel", type=str, default="disha", help="Channel profile (disha vs chopchop)")
     conform_parser.add_argument("--music", type=str, default=None, help="Optional background music path")
@@ -570,10 +570,9 @@ def main():
             print("NEXT STEPS (CREATOR ACTION REQUIRED):")
             print("  1. Open storyboard_dashboard.html in Teleprompter mode.")
             print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {ai_edits_dir}.")
-            print("  3. Choose your modular assembly path:")
-            print("     • Route 1: CutWire Drift (build 1-shot rough cut via Drift MCP)")
-            print("     • Route 2: DaVinci Resolve Timeline Package (run 'herotake generate_resolve')")
-            print("     • Route 3: DaVinci Resolve Studio MCP (DEFAULT: live studio session)")
+            print("  3. Assemble into DaVinci Resolve:")
+            print("     • Live Studio Session (Default): DaVinci Resolve Studio MCP auto-creates project and timeline")
+            print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
             print("=" * 76 + "\n")
             return
 
@@ -700,7 +699,6 @@ def main():
     # ACTION 8: DOCTOR (Pre-flight System Diagnostics)
     elif args.command == "doctor":
         from .config import FFMPEG_PATH, FFPROBE_PATH, is_qsv_available
-        from .drift_resolve_bridge import find_drift_binary
 
         print("\n" + "=" * 65)
         print("🩺 HeroTake System Doctor: Pre-Flight Environment Diagnostics")
@@ -709,37 +707,32 @@ def main():
         # 1. Python Check
         py_ver = sys.version.split()[0]
         py_ok = sys.version_info >= (3, 10)
-        print(f"\n[1/5] Python Runtime:      {'✅' if py_ok else '❌'} Python {py_ver} (3.10+ required)")
+        print(f"\n[1/4] Python Runtime:      {'✅' if py_ok else '❌'} Python {py_ver} (3.10+ required)")
 
         # 2. FFmpeg / FFprobe
         ffmpeg_found = shutil.which(FFMPEG_PATH) is not None or os.path.exists(FFMPEG_PATH)
         ffprobe_found = shutil.which(FFPROBE_PATH) is not None or os.path.exists(FFPROBE_PATH)
         if ffmpeg_found and ffprobe_found:
-            print(f"[2/5] FFmpeg Engine:       ✅ Found ({FFMPEG_PATH})")
+            print(f"[2/4] FFmpeg Engine:       ✅ Found ({FFMPEG_PATH})")
             print(f"      FFprobe Tool:        ✅ Found ({FFPROBE_PATH})")
         else:
-            print(f"[2/5] FFmpeg Engine:       ❌ Missing! Install via:")
+            print(f"[2/4] FFmpeg Engine:       ❌ Missing! Install via:")
             print(f"      • Windows:  winget install Gyan.FFmpeg")
             print(f"      • macOS:    brew install ffmpeg")
             print(f"      • Linux:    sudo apt install ffmpeg")
 
         # 3. Hardware Acceleration (QSV / GPU)
         qsv_ok = is_qsv_available()
-        print(f"[3/5] GPU Acceleration:    {'✅ Intel QSV (Iris Xe/Tiger Lake) active' if qsv_ok else 'ℹ️ CPU fallback active (libx264/libx265)'}")
+        print(f"[3/4] GPU Acceleration:    {'✅ Intel QSV (Iris Xe/Tiger Lake) active' if qsv_ok else 'ℹ️ CPU fallback active (libx264/libx265)'}")
 
-        # 4. CutWire Drift MCP
-        drift_bin = find_drift_binary()
-        drift_found = os.path.exists(drift_bin) or shutil.which(drift_bin) is not None
-        print(f"[4/5] CutWire Drift:       {'✅ Installed (' + drift_bin + ')' if drift_found else 'ℹ️ Not detected (Optional: installs via WindowsApps or winget)'}")
-
-        # 5. DaVinci Resolve
+        # 4. DaVinci Resolve
         resolve_paths = [
             r"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe",
             "/Applications/DaVinci Resolve/DaVinci Resolve.app",
             "/opt/resolve/bin/resolve"
         ]
         resolve_found = any(os.path.exists(p) for p in resolve_paths)
-        print(f"[5/5] DaVinci Resolve:     {'✅ Installed' if resolve_found else 'ℹ️ Not detected (FCPXML export remains 100% compatible)'}")
+        print(f"[4/4] DaVinci Resolve:     {'✅ Installed' if resolve_found else 'ℹ️ Not detected (FCPXML export remains 100% compatible)'}")
 
         print("\n" + "-" * 65)
         if py_ok and ffmpeg_found:
@@ -805,18 +798,11 @@ def main():
         print("-" * 65 + "\n")
         return
 
-    # ACTION 10: CONFORM (Drift to Resolve)
+    # ACTION 10: CONFORM (Direct to DaVinci Resolve)
     elif args.command == "conform":
-        from .drift_resolve_bridge import conform_drift_to_resolve
-        out_dir = os.path.abspath(args.output)
-        print(f"\n[CONFORM] Reading locked cuts from CutWire Drift MCP...")
-        pkg, err = conform_drift_to_resolve(out_dir, channel=args.channel, music_path=args.music, vo_path=args.vo)
-        if err:
-            print(f"❌ Conform failed: {err}")
-            sys.exit(1)
-        print(f"✅ DaVinci Resolve FCPXML Package built successfully:")
-        print(f"   • FCPXML: {pkg.get('fcpxml_path')}")
-        print(f"   • EDL:    {pkg.get('edl_path')}\n")
+        print("\n[RESOLVE] HeroTake builds directly into DaVinci Resolve.")
+        print("To generate the complete DaVinci Resolve FCPXML & EDL package, run:")
+        print(f"  herotake generate_resolve --dir \"{args.output}\" --channel {args.channel}\n")
         return
 
     # ACTION 11: DEMO (5-Second Smoke Test)
@@ -934,10 +920,9 @@ def main():
         print("NEXT STEPS:")
         print("  1. Open storyboard_dashboard.html in Teleprompter mode.")
         print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {project_dir}.")
-        print("  3. Choose your modular assembly path:")
-        print("     • Route 1: CutWire Drift (build 1-shot rough cut via Drift MCP)")
-        print("     • Route 2: DaVinci Resolve Timeline Package (run 'herotake generate_resolve')")
-        print("     • Route 3: DaVinci Resolve Studio MCP (DEFAULT: live studio session)")
+        print("  3. Assemble into DaVinci Resolve:")
+        print("     • Live Studio Session (Default): DaVinci Resolve Studio MCP auto-creates project and timeline")
+        print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
         print("=" * 76 + "\n")
         return
 

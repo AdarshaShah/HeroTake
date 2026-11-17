@@ -1,11 +1,11 @@
 # 🎬 HeroTake
 
-> **The Autonomous AI Video Directorial Suite**: Lightning-fast offline take perception, 1-shot rough cut assembly in **CutWire Drift**, and strictly gated cinema conform in **DaVinci Resolve**.
+> **The Autonomous AI Video Directorial Suite**: Lightning-fast offline take perception, interactive HTML clip dashboard & teleprompter, and direct vertical timeline assembly in **DaVinci Resolve**.
 
 [![Release](https://img.shields.io/badge/release-v0.1-blue.svg)](https://github.com/AdarshaShah/HeroTake/releases)
 [![Python](https://img.shields.io/badge/python-3.10+-brightgreen.svg)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![NLE](https://img.shields.io/badge/NLE-CutWire%20Drift%20%7C%20DaVinci%20Resolve-orange.svg)](https://blackmagicdesign.com)
+[![NLE](https://img.shields.io/badge/NLE-DaVinci%20Resolve-orange.svg)](https://blackmagicdesign.com)
 
 ---
 
@@ -17,9 +17,9 @@ Most "AI video editors" fall into two extremes:
 
 **HeroTake was created to solve this.** 
 
-HeroTake acts as an autonomous **Directorial Co-Pilot**. It runs entirely locally on your machine, scans raw camera takes in milliseconds, automatically filters out bloopers and speech restarts, preserves cinematic B-roll, and builds an interactive, editable timeline in **CutWire Drift**. 
+HeroTake acts as an autonomous **Directorial Co-Pilot**. It runs entirely locally on your machine, scans raw camera takes in milliseconds, automatically filters out bloopers and speech restarts, preserves cinematic B-roll, delivers an interactive HTML clip selection dashboard and synchronized teleprompter, and builds timeline projects directly in **DaVinci Resolve**. 
 
-For everyday social reels, you finish and export in Drift in seconds. For cinema master projects, a single voice command (`"move to Resolve"`) compiles a zero-gap **DaVinci Resolve FCPXML** with Fairlight audio ducking, DaVinci Wide Gamut color transforms, and 35mm film print emulation.
+With DaVinci Resolve Studio MCP, a single command connects to your active session and constructs the vertical timeline (`720x1280 @ 60fps`) with Fairlight audio ducking, DaVinci Wide Gamut color transforms, and 35mm film print emulation, with zero-gap offline FCPXML 1.10 export as a universal fallback.
 
 ---
 
@@ -54,16 +54,14 @@ flowchart TD
         VO["Creator Records Human Voiceover (voiceover.wav)"]
     end
 
-    subgraph S2["Phase 2: Modular Post-Voiceover Assembly"]
-        Route1["Route 1: CutWire Drift (540x960 @ 60fps)"]
-        Route2["Route 2: DaVinci Resolve Timeline Package (FCPXML 1.10)"]
-        Route3["Route 3: DaVinci Resolve Studio MCP (DEFAULT: Live Stdio Session)"]
+    subgraph S2["Phase 2: DaVinci Resolve Studio Assembly"]
+        Route1["Primary: DaVinci Resolve Studio MCP (Live Session @ 720x1280 60fps)"]
+        Route2["Offline Fallback: DaVinci Resolve Timeline Package (FCPXML 1.10)"]
     end
     
     subgraph S3["Phase 3: Interactive Review & Persistent Feedback Learner"]
+        ResolveReview["Playback Review directly in DaVinci Resolve Studio"]
         Memory["Persistent Directorial Memory (Auto-learns critique rules into channel profiles)"]
-        ConformGate{"🛑 Cinema Conform Gate ('move to Resolve')"}
-        Resolve["DaVinci Resolve Cinema Conform Alt+A (DWG / Rec.2020 / Kodak 2383)"]
     end
 
     subgraph S4["Phase 4: Dual-Platform Publishing Flow"]
@@ -84,7 +82,6 @@ flowchart TD
     S1B <-->|Teleprompter & VO Drop| User
     S1B -->|Confirmed Voiceover| S2
     S2 --> S3
-    ConformGate -->|Yes| Resolve
     S3 --> S4
     PublishGate -->|Confirmed| Upload
     Director -.->|Offloads Color Science| Color
@@ -108,15 +105,12 @@ flowchart TD
 - **Phase 1A: Visual Clip Selection Dashboard FIRST**: Generates `storyboard_dashboard.html` in **Clip Selection Mode** *before* generating the voiceover script. The creator visually verifies all candidate shots, inspects durations and alternate candidate takes, and clicks `[Approve Clip ✓]` or `[Swap Take ↺]`.
 - **Phase 1B: Synchronized Voiceover Script & Teleprompter**: Only after clips are confirmed, `narrative_script.md` is synthesized specifically customized to the approved shots and exact timings. The dashboard updates to **Teleprompter Mode** for seamless voiceover recording. Zero out-of-sync lines, zero wasted tokens.
 
-### 3. Modular Post-Voiceover Assembly (Strict Default to Route 3)
-- Immediately after voiceover ingestion, offers 3 modular assembly paths:
-  - **Route 1: CutWire Drift**: 1-shot rough cut in Drift (`540x960 @ 60fps`, 5 tracks).
-  - **Route 2: DaVinci Resolve Timeline Package (FCPXML 1.10)**: Offline interchange package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) for zero-hang `Alt+A` import.
-  - **Route 3: DaVinci Resolve Studio MCP (Live Session - DEFAULT)**: Connects via live MCP stdio to active DaVinci Resolve Studio, applies the `Laptop_IrisXe_FastVertical_60fps` preset, and constructs the timeline automatically.
-- **No Drift Stabilization (Strict Directorial Rule)**: NEVER apply stabilization (`stabilize_clip`, smoothing, or tripod mode) to video clips in CutWire Drift. Raw camera motion is preserved intact to avoid warping, edge stretching, or cropping.
+### 3. Direct DaVinci Resolve Timeline Assembly
+- **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connects via live MCP stdio to active DaVinci Resolve Studio, applies the `Laptop_IrisXe_FastVertical_60fps` preset (`720x1280 @ 60fps`, DNxHR SQ Half proxy), and constructs the timeline automatically with sample-accurate cuts and Fairlight audio ducking.
+- **Offline Interchange Package (FCPXML 1.10)**: If Resolve Studio is not running, compiles `project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays for zero-hang `Alt+A` import.
 - **Strict 3-Track Sound Hierarchy**:
   - **Track A1**: Voiceover Narrative Spine (`lane="-1"`)
-  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode)
+  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode or Foley/Banter aligned)
   - **Track A3**: Background Music Bed (`lane="-3"`, ducked dynamically under speech)
 
 ### 4. Persistent Directorial Feedback Learner
@@ -188,9 +182,9 @@ In Antigravity, Claude Code, or Cursor, simply invoke the Director:
 
 ### Directorial Commands:
 - *"Inspect the camera takes in my current folder."*
-- *"Assemble a vertical rough cut in CutWire Drift using the disha channel profile."*
+- *"Open the clip selection dashboard for the disha channel profile."*
+- *"Assemble the vertical timeline in DaVinci Resolve."*
 - *"Tighten the hook in Cut 1 based on our retention calibration."*
-- *"Looks great in Drift. Move to Resolve."*
 
 ---
 
@@ -200,17 +194,16 @@ In Antigravity, Claude Code, or Cursor, simply invoke the Director:
 HeroTake/
 ├── herotake/                   # Core Python Engine
 │   ├── __init__.py             # Package version (0.1.0)
-│   ├── cli.py                  # CLI (doctor, install, extract, conform, demo)
+│   ├── cli.py                  # CLI (doctor, install, extract, analyze, script, dashboard)
 │   ├── config.py               # Hardware acceleration & dynamic locator
 │   ├── analyzer.py             # Container, EXIF & 10-bit HDR detection
 │   ├── audio_scanner.py        # <30ms VAD & Take Quality Classifier
 │   ├── audio_processor.py      # Beat detection & -14dB ducking envelopes
-│   ├── drift_resolve_bridge.py # Turnkey Drift MCP -> DaVinci FCPXML bridge
-│   ├── keyframe_extractor.py   # 48-cell storyboard sheets with HUD timecodes
+│   ├── keyframe_extractor.py   # 96-cell storyboard sheets with HUD timecodes (@ 4 FPS)
 │   ├── resolve_generator.py    # Zero-gap FCPXML 1.10 & CMX 3600 EDL generator
 │   ├── diff_engine.py          # Sub-2ms bidirectional timeline diff auditor
 │   ├── overlay_engine.py       # Kinetic branded 32-bit transparent PNG generator
-│   └── narrative_engine.py     # Storyteller scripts & 21 viral hook evaluation
+│   └── narrative_engine.py     # Storyteller scripts, clip selection & teleprompter dashboard
 │
 ├── skills/
 │   └── herotake-director/      # Primary Interactive Directorial Skill
@@ -222,7 +215,6 @@ HeroTake/
 │   ├── disha.md                # Couple travel & corporate workation DNA
 │   └── chopchop.md             # Single-pot culinary sensory DNA
 ├── integrations/
-│   ├── drift/                  # CutWire Drift MCP configuration & recipes
 │   ├── davinci_resolve/        # mcp_resolve_server.py & Lua automation scripts
 │   └── youtube/                # Sanitized metadata extraction utilities
 ├── examples/                   # channels.example.json
