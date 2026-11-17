@@ -68,6 +68,13 @@
    - Onomatopoeic words (*"Boom"*, *"Listen"*, *"Sizzle"*, *"Golden"*) must align to the exact frame where the visual action triggers.
 3. **Culinary Foley Whoosh**:
    - Fast scene pans or ingredient additions are accompanied by subtle acoustic whooshes leading the cut by 1 frame.
+4. **Mandatory Dual-Layer Dialogue Architecture (Divya & Adarsha on Separate Tracks)**:
+   - Whenever dialogue features both Adarsha and Divya, their voices **MUST ALWAYS be placed on two separate, dedicated audio layers**:
+     - **Track A4 (`VO_Divya`)**: Dedicated to Divya's vocal clips.
+     - **Track A5 (`VO_Adarsha`)**: Dedicated to Adarsha's vocal clips.
+     - **Track A6 (`VO_Master_Ref`)**: Muted combined reference master (`0.0s – ...`).
+   - Individual dialogue phrases must be placed as separate, trimmed clips at their exact visual cut frame markers (never flattened into a single audio track). This ensures independent Fairlight volume balancing, EQ profiles, and dynamics per speaker.
+   - Keep phone camera scratch audio muted on **Track A1 (`Scratch_Audio_Muted`)**.
 
 #### 🔤 Typography & Badges
 1. **Ingredient Pill Badges**:
@@ -83,4 +90,5 @@
 | :--- | :--- | :--- | :--- | :--- |
 | *Baseline* | *Culinary Audio Audit* | *"Music overpowered the sear sound."* | Flat audio bed drowns sensory foley cues. | **Zero Dead Air Foley Law**: Duck music to $-18\text{ dB}$ on active sizzling/chopping on Track A2. |
 | *Baseline* | *Hook Pacing Audit* | *"Took too long to see the final dish."* | Delaying the payoff causes viewer drop-off in food shorts. | **First-Frame Payoff**: Hero bite or finished dish must be shown in the first 1.2s. |
+| 2026-11-17 | Banerjeeoli's Pizzeria (Food Diaries) | *"can my voice and divya's voice be added in 2 different layers?"* + *"always do this way"* | Flattening dual vocalists onto a single track prevents independent vocal processing, EQ tailoring, and level balancing. | **Mandatory Dual-Layer Dialogue Law**: Divya and Adarsha must always be placed on separate dedicated audio layers (Track A4: `VO_Divya`, Track A5: `VO_Adarsha`) with individual clips frame-aligned. |
 

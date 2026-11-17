@@ -89,6 +89,13 @@
    - Highway dhaba foley (chai boiling, kulhad clink, car door thud) sits at $-15\text{ dB}$ under voiceover to preserve documentary realism.
 3. **Audio Transition Timing**:
    - Acoustic whoosh or cymbal swell must lead the visual scene cut by exactly **1 frame (or ~40ms)** to make transitions feel organic rather than jarring.
+4. **Mandatory Dual-Layer Dialogue Architecture (Divya & Adarsha on Separate Tracks)**:
+   - Whenever dialogue features both Adarsha and Divya, their voices **MUST ALWAYS be placed on two separate, dedicated audio layers**:
+     - **Track A4 (`VO_Divya`)**: Dedicated to Divya's vocal clips.
+     - **Track A5 (`VO_Adarsha`)**: Dedicated to Adarsha's vocal clips.
+     - **Track A6 (`VO_Master_Ref`)**: Muted combined reference master (`0.0s – ...`).
+   - Individual dialogue phrases must be placed as separate, trimmed clips at their exact visual cut frame markers (never flattened into a single audio track). This enables independent Fairlight volume balancing, EQ profiles, and dynamics tailored specifically to each speaker's timbre.
+   - Keep phone camera scratch audio muted on **Track A1 (`Scratch_Audio_Muted`)**.
 
 #### 🔤 Typography & Brand Elements
 1. **Keyword Color Code**:
@@ -110,4 +117,5 @@
 | :--- | :--- | :--- | :--- | :--- |
 | *Baseline* | *Channel Profile Launch* | *"Ensure couple chemistry feels real, not scripted."* | Over-scripted voiceover masks genuine candid moments. | **L-Cut Banter Primacy**: Spotlight Track A2 at $0\text{ dB}$ on candid laughs; pause Voiceover A1. |
 | *Baseline* | *Teaser Cut Audits* | *"Teaser felt slow and draggy."* | Static shots $>1.0\text{s}$ kill opening momentum. | **0.6s–0.8s Teaser Cap**: Max 7 cuts in first 5.5s with zero VO. |
+| 2026-11-17 | Banerjeeoli's Pizzeria (Food Diaries) | *"can my voice and divya's voice be added in 2 different layers?"* + *"always do this way"* | Flattening dual vocalists onto a single track prevents independent vocal processing, EQ tailoring, and level balancing. | **Mandatory Dual-Layer Dialogue Law**: Divya and Adarsha must always be placed on separate dedicated audio layers (Track A4: `VO_Divya`, Track A5: `VO_Adarsha`) with individual clips frame-aligned. |
 
