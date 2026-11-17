@@ -61,3 +61,37 @@ When viewers recommend your channel to others, what do they say?
    - B-roll: 1.2s to 2.4s max hold per shot; match kinetic movement across cuts.
 3. **Closing Seam**:
    - Loop seam transition connecting the final spoken sentence back into the opening hook.
+
+---
+
+## 🧠 6. Persistent Directorial Memory & Learned Rules (Self-Improving Engine)
+
+> **Context Law**: *"The editing tools are identical for everyone; the competitive advantage is the persistent context you give the agent."*  
+> Every time the director provides feedback or rejects a beat during review, HeroTake extracts the root-cause principle (*not just the temporary fix*) and commits it here.
+
+### 📐 Active Directorial Directives (Learned from Production)
+
+#### 🎬 Visuals & Framing
+- `[Learned rule 1: e.g. One slow camera push-in per B-roll shot]`
+- `[Learned rule 2: e.g. Never cut away before action completion]`
+
+#### 🎙️ Audio & Sound Design
+- `[Learned rule 1: e.g. Whoosh sound 1 frame before every cut]`
+- `[Learned rule 2: e.g. Ambient foley ducked to -15dB under speech]`
+
+#### 🔤 Typography & Overlays
+- `[Learned rule 1: e.g. No captions over faces or screen recordings]`
+- `[Learned rule 2: e.g. Highlight keywords in brand accent color]`
+
+#### ⏱️ Pacing & Retention
+- `[Learned rule 1: e.g. Proof in the first second full screen]`
+- `[Learned rule 2: e.g. Outro capped at <= 4.5 seconds with seamless loop]`
+
+---
+
+### 📝 Directorial Feedback Changelog
+
+| Date | Episode / Project | Raw Creator Feedback | Root-Cause Analysis | Crystallized Rule Committed |
+| :--- | :--- | :--- | :--- | :--- |
+| *YYYY-MM-DD* | *[Episode Title]* | *"[Raw feedback text]"* | *"[Why it happened]"* | *"[New rule to follow permanently]"* |
+

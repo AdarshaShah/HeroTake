@@ -43,3 +43,44 @@
 - **Capture**: 4K 60fps close-up macro framing.
 - **Color Target**: Warm amber highlights, deep rich greens, vibrant sear contrast, filmic saturation.
 - **Overlays**: Clean sans-serif countdown timer, ingredient callout pill badges at lower-third.
+
+---
+
+## 🧠 5. Persistent Directorial Memory & Learned Rules (Self-Improving Engine)
+
+> **Context Law**: *"The editing tools are identical for everyone; the competitive advantage is the persistent context you give the agent."*  
+> Every time the director provides feedback or rejects a culinary beat during review, HeroTake extracts the root-cause principle (*not just the temporary fix*) and commits it here.
+
+### 📐 Active Directorial Directives (Learned from Production)
+
+#### 🎬 Visuals & Framing
+1. **Sensory Food Macro Apex**:
+   - Every cut must capture the physical apex of cooking action (cheese stretch, bubbling reduction, crust slice crunch, egg yolk break). Never cut away before the sensory action completes.
+2. **Speed-Ramp Pacing**:
+   - Inactive stirring or repetitive cutting must be 2.5x speed-ramped or jump-cut within $\le 0.4\text{s}$. Never linger on static pans.
+3. **No Flop / Crisp Verification**:
+   - Crust or bread lift shots must explicitly demonstrate structural crispness (zero-flop) under good lighting.
+
+#### 🎙️ Audio & Culinary Foley
+1. **Zero Dead Air Foley Law**:
+   - Music must duck to $-18\text{ dB}$ while knife chops, sizzling garlic oil, or searing proteins hit Track A2 at full volume ($0\text{ dB}$).
+2. **Sensory Cue Word Alignment**:
+   - Onomatopoeic words (*"Boom"*, *"Listen"*, *"Sizzle"*, *"Golden"*) must align to the exact frame where the visual action triggers.
+3. **Culinary Foley Whoosh**:
+   - Fast scene pans or ingredient additions are accompanied by subtle acoustic whooshes leading the cut by 1 frame.
+
+#### 🔤 Typography & Badges
+1. **Ingredient Pill Badges**:
+   - Clean sans-serif pills placed at the lower-third, clear of the bottom 250px mobile UI zone.
+2. **Timer Accuracy**:
+   - Countdown timer badges must match real recipe time estimates (e.g. `12 MIN COOK`).
+
+---
+
+### 📝 Directorial Feedback Changelog
+
+| Date | Episode / Project | Raw Creator Feedback | Root-Cause Analysis | Crystallized Rule Committed |
+| :--- | :--- | :--- | :--- | :--- |
+| *Baseline* | *Culinary Audio Audit* | *"Music overpowered the sear sound."* | Flat audio bed drowns sensory foley cues. | **Zero Dead Air Foley Law**: Duck music to $-18\text{ dB}$ on active sizzling/chopping on Track A2. |
+| *Baseline* | *Hook Pacing Audit* | *"Took too long to see the final dish."* | Delaying the payoff causes viewer drop-off in food shorts. | **First-Frame Payoff**: Hero bite or finished dish must be shown in the first 1.2s. |
+

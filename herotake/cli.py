@@ -22,7 +22,7 @@ try:
     )
     from .keyframe_extractor import extract_clip_keyframes
     from .audio_scanner import scan_clip_audio_context
-    from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
+    from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets, generate_storyboard_dashboard
     from .overlay_engine import generate_project_overlays
     from .resolve_generator import build_resolve_package
     from .gemini_vision import analyze_clip_with_gemini
@@ -35,7 +35,7 @@ except ImportError:
     )
     from herotake.keyframe_extractor import extract_clip_keyframes
     from herotake.audio_scanner import scan_clip_audio_context
-    from herotake.narrative_engine import generate_cinematic_narrative_script, save_narrative_assets
+    from herotake.narrative_engine import generate_cinematic_narrative_script, save_narrative_assets, generate_storyboard_dashboard
     from herotake.overlay_engine import generate_project_overlays
     from herotake.resolve_generator import build_resolve_package
     from herotake.gemini_vision import analyze_clip_with_gemini
@@ -124,7 +124,9 @@ def main():
     keyframe_parser.add_argument("--workers", type=int, default=4, help="Worker threads")
     
     # 3. analyze
-    analyze_parser = subparsers.add_parser("analyze", help="Run analysis, narrative scripting, mobile overlays & generate Resolve Free package")
+    analyze_parser = subparsers.add_parser("analyze", help="Run multi-vector analysis, compile Phase 1A Interactive Clip Dashboard & overlays")
+    analyze_parser.add_argument("--script", action="store_true", help="Immediately synthesize voiceover script on selected clips without pausing for clip review")
+    analyze_parser.add_argument("--force-resolve", action="store_true", help="Force immediate DaVinci Resolve FCPXML generation bypassing Breakpoint 1 gate")
     analyze_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
     analyze_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
     analyze_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
@@ -139,6 +141,13 @@ def main():
     analyze_parser.add_argument("--gemini", action="store_true", help="Enable Gemini Multimodal Vision API")
     analyze_parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
     
+        # script (Phase 1B: Synchronize Voiceover Script to Confirmed Clips)
+    script_parser = subparsers.add_parser("script", help="Synthesize synchronized cinematic voiceover script on confirmed clips")
+    script_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips or project folder")
+    script_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory")
+    script_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
+    script_parser.add_argument("--notes", type=str, default=None, help="Path to custom notes.json feedback file")
+
     # 4. generate_resolve
     resolve_parser = subparsers.add_parser("generate_resolve", help="Generate DaVinci Resolve Free FCPXML & internal script")
     resolve_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
@@ -181,6 +190,18 @@ def main():
 
     # 11. demo (Quick 5-Second Smoke Test)
     demo_parser = subparsers.add_parser("demo", help="Generate synthetic media and run a 5-second end-to-end smoke test")
+    
+    # 12. dashboard (Interactive HTML Storyboard Card Dashboard)
+    dash_parser = subparsers.add_parser("dashboard", aliases=["review"], help="Generate or open the interactive HTML Storyboard Card Dashboard")
+    dash_parser.add_argument("--dir", type=str, default=".", help="Project directory or media directory")
+    dash_parser.add_argument("--output", type=str, default=None, help="Output directory containing narrative_script.json")
+    dash_parser.add_argument("--open", action="store_true", default=True, help="Open dashboard in default web browser (default: True)")
+    dash_parser.add_argument("--no-open", action="store_false", dest="open", help="Do not launch browser automatically")
+    
+    # 13. publish (Phase 4 Social Publishing Suite)
+    pub_parser = subparsers.add_parser("publish", help="Phase 4: Generate fresh social publishing package from locked cut")
+    pub_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    pub_parser.add_argument("--channel", type=str, default="disha", help="Target channel key (disha vs chopchop)")
     
     args = parser.parse_args()
     if not args.command:
@@ -468,15 +489,95 @@ def main():
             except Exception as bex:
                 print(f"[WARN] Beat-snapping error: {bex}")
 
-        print(f"\n[3/5] Synthesizing cinematic narrative voiceover script ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
-        script_data = generate_cinematic_narrative_script(selected_segments, project_title=project_title)
-        save_narrative_assets(script_data, ai_edits_dir)
+        # Populate candidate alternates for each selected segment
+        for seg in selected_segments:
+            seg_fname = seg.get('filename')
+            alts = []
+            for alt_r in results:
+                if alt_r['filename'] != seg_fname:
+                    for ap in alt_r.get('peaks', []):
+                        alts.append({
+                            "filename": alt_r['filename'],
+                            "start_sec": ap[0],
+                            "end_sec": ap[1],
+                            "duration_sec": round(ap[1] - ap[0], 2),
+                            "aesthetic_score": ap[2]
+                        })
+            alts.sort(key=lambda x: x['aesthetic_score'], reverse=True)
+            seg['alternates'] = alts[:2]
+
+        # Save selected segments manifest before script synthesis
+        segments_json_path = os.path.join(ai_edits_dir, "selected_segments.json")
+        try:
+            with open(segments_json_path, "w", encoding="utf-8") as sf:
+                json.dump({
+                    "project_title": project_title,
+                    "channel": channel_val,
+                    "target_duration": args.target_duration,
+                    "total_duration_sec": accumulated_dur,
+                    "segments": selected_segments
+                }, sf, indent=2)
+        except Exception as e:
+            print(f"[WARN] Failed to write selected_segments.json: {e}")
+
+        # PHASE 1A: Render Interactive Clip Selection Dashboard FIRST (Before Voiceover Script)
+        print(f"\n[3/5] Rendering Phase 1A Interactive Clip Selection Dashboard ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
+        dash_path = generate_storyboard_dashboard(selected_segments, ai_edits_dir, project_title=project_title, channel=channel_val, fps=timeline_fps)
         
         timeline_res = getattr(args, 'timeline_res', None) or (plan_data.get('timeline_res') if 'plan_data' in locals() and plan_data else None) or "480p"
         print(f"[4/5] Generating branded social overlay PNGs ({channel_val}) in {args.aspect} ({timeline_res})...")
         overlays = generate_project_overlays(selected_segments, ai_edits_dir, aspect=args.aspect, timeline_res=timeline_res, channel=channel_val)
         
-        print(f"[5/5] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
+        # Check if immediate script synthesis was requested via --script
+        generate_script_flag = getattr(args, 'script', False)
+        force_res = getattr(args, 'force_resolve', False)
+
+        if args.command == "analyze" and not generate_script_flag and not force_res:
+            print("\n" + "=" * 76)
+            print("[BREAKPOINT 1A] INTERACTIVE CLIP SELECTION DASHBOARD READY!")
+            print("=" * 76)
+            print(f"Output Folder                   : {ai_edits_dir}")
+            print(f"Interactive Clip Dashboard      : {dash_path}")
+            print(f"Selected Clips Manifest         : {segments_json_path}")
+            print(f"Mobile Overlays Folder          : {os.path.join(ai_edits_dir, 'overlays')}")
+            print("-" * 76)
+            print("STATUS: Visual clips selected. Voiceover script NOT YET synthesized.")
+            print("NEXT STEPS (CREATOR ACTION REQUIRED):")
+            print("  1. Open storyboard_dashboard.html in browser to visually review cuts & alternates.")
+            print("  2. Review and approve/swap takes (notes.json exported from dashboard).")
+            print("  3. Once aligned, synthesize voiceover script synchronized to your confirmed clips:")
+            print(f"     • Run: herotake script --dir \"{target_dir}\"")
+            print("     • Or tell your AI Director: 'Clips approved, generate voiceover script'")
+            print("=" * 76 + "\n")
+            return
+
+        # If --script was passed (or continuing), synthesize voiceover script on confirmed clips
+        print(f"\n[5/5] Synthesizing synchronized cinematic voiceover script ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
+        script_data = generate_cinematic_narrative_script(selected_segments, project_title=project_title)
+        save_narrative_assets(script_data, ai_edits_dir)
+        dash_path = generate_storyboard_dashboard(script_data, ai_edits_dir, project_title=project_title, channel=channel_val, fps=timeline_fps)
+
+        if args.command == "analyze" and not force_res:
+            print("\n" + "=" * 76)
+            print("[BREAKPOINT 1B] SYNCHRONIZED VOICEOVER SCRIPT & TELEPROMPTER READY!")
+            print("=" * 76)
+            print(f"Output Folder                   : {ai_edits_dir}")
+            print(f"Synchronized Teleprompter       : {dash_path}")
+            print(f"Voiceover Recording Guide       : {os.path.join(ai_edits_dir, 'narrative_script.md')}")
+            print(f"Mobile Overlays Folder          : {os.path.join(ai_edits_dir, 'overlays')}")
+            print("-" * 76)
+            print("STATUS: Voiceover script is 100% in sync with approved clips.")
+            print("NEXT STEPS (CREATOR ACTION REQUIRED):")
+            print("  1. Open storyboard_dashboard.html in Teleprompter mode.")
+            print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {ai_edits_dir}.")
+            print("  3. Choose your modular assembly path:")
+            print("     • Route 1: CutWire Drift (build 1-shot rough cut via Drift MCP)")
+            print("     • Route 2: DaVinci Resolve Timeline Package (run 'herotake generate_resolve')")
+            print("     • Route 3: DaVinci Resolve Studio MCP (DEFAULT: live studio session)")
+            print("=" * 76 + "\n")
+            return
+
+        print(f"\n[RESOLVE] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
         audio_mode_val = getattr(args, "audio_mode", "vo")
         custom_markers_val = []
         if 'plan_data' in locals() and plan_data:
@@ -504,7 +605,7 @@ def main():
         print("=" * 76)
         print(f"Output Folder               : {ai_edits_dir}")
         print(f"Voiceover Recording Guide   : {os.path.join(ai_edits_dir, 'narrative_script.md')}")
-        print(f"Social Publishing Suite     : {os.path.join(ai_edits_dir, 'youtube_social_package.md')}")
+        print(f"Interactive Dashboard       : {dash_path}")
         print(f"Mobile Overlays Folder      : {os.path.join(ai_edits_dir, 'overlays')}")
         print(f"Master FCPXML Timeline      : {fcpxml_path}")
         print(f"Paired Subtitles (Deliveries): {os.path.join(ai_edits_dir, 'Deliveries')}")
@@ -756,6 +857,195 @@ def main():
             print("[3/3] Smoke test passed! All core components fully verified.")
             print("-" * 65 + "\n")
         return
+
+    # ACTION: SCRIPT (Phase 1B: Synthesize Voiceover Script on Confirmed Clips)
+    elif args.command == "script":
+        from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets, generate_storyboard_dashboard
+
+        search_dirs = [ai_edits_dir, target_dir, os.getcwd()]
+        found_segments_json = None
+        for d in search_dirs:
+            if d and os.path.exists(d):
+                cand = os.path.join(d, "selected_segments.json")
+                if os.path.exists(cand):
+                    found_segments_json = cand
+                    break
+                for root, dirs, files in os.walk(d):
+                    if "selected_segments.json" in files:
+                        found_segments_json = os.path.join(root, "selected_segments.json")
+                        break
+            if found_segments_json:
+                break
+
+        if not found_segments_json:
+            print("❌ No selected_segments.json found. Run 'herotake analyze --dir <DIR>' first to select clips!")
+            sys.exit(1)
+
+        with open(found_segments_json, "r", encoding="utf-8") as f:
+            seg_data = json.load(f)
+
+        selected_segments = seg_data.get("segments", [])
+        project_title = seg_data.get("project_title", "AI_Cinematic_Reel")
+        channel_val = getattr(args, "channel", "disha") or seg_data.get("channel", "disha")
+        project_dir = os.path.dirname(found_segments_json)
+
+        # Check for notes.json and apply creator take swaps / trim notes
+        notes_path = getattr(args, "notes", None) or os.path.join(project_dir, "notes.json")
+        if os.path.exists(notes_path):
+            try:
+                with open(notes_path, "r", encoding="utf-8") as nf:
+                    notes_data = json.load(nf)
+                reviews = notes_data.get("reviews", {})
+                applied_swaps = 0
+                for k, rev in reviews.items():
+                    seq = rev.get("seq")
+                    fb = rev.get("feedback", "").lower()
+                    if rev.get("status") == "rejected" and ("swap" in fb or "alternate" in fb):
+                        for s in selected_segments:
+                            if s.get("sequence") == seq and s.get("alternates"):
+                                best_alt = s["alternates"][0]
+                                print(f"[SWAP] Beat #{seq}: Swapping {s['filename']} -> {best_alt['filename']} per creator notes")
+                                s["filename"] = best_alt["filename"]
+                                s["start_sec"] = best_alt["start_sec"]
+                                s["end_sec"] = best_alt["end_sec"]
+                                s["duration_sec"] = best_alt["duration_sec"]
+                                s["aesthetic_score"] = best_alt["aesthetic_score"]
+                                applied_swaps += 1
+                                break
+                if applied_swaps > 0:
+                    print(f"✅ Applied {applied_swaps} take swaps from {notes_path}.")
+            except Exception as ne:
+                print(f"[WARN] Error reading notes.json: {ne}")
+
+        accumulated_dur = sum(s.get("duration_sec", 2.0) for s in selected_segments)
+        print(f"\n[SCRIPT] Synthesizing synchronized voiceover script ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
+        script_data = generate_cinematic_narrative_script(selected_segments, project_title=project_title)
+        save_narrative_assets(script_data, project_dir)
+        dash_path = generate_storyboard_dashboard(script_data, project_dir, project_title=project_title, channel=channel_val)
+
+        print("\n" + "=" * 76)
+        print("[SUCCESS] BREAKPOINT 1B SYNCHRONIZED SCRIPT & TELEPROMPTER READY!")
+        print("=" * 76)
+        print(f"Output Folder                   : {project_dir}")
+        print(f"Synchronized Teleprompter       : {dash_path}")
+        print(f"Voiceover Recording Guide       : {os.path.join(project_dir, 'narrative_script.md')}")
+        print("-" * 76)
+        print("STATUS: Voiceover script is 100% in sync with confirmed clips.")
+        print("NEXT STEPS:")
+        print("  1. Open storyboard_dashboard.html in Teleprompter mode.")
+        print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {project_dir}.")
+        print("  3. Choose your modular assembly path:")
+        print("     • Route 1: CutWire Drift (build 1-shot rough cut via Drift MCP)")
+        print("     • Route 2: DaVinci Resolve Timeline Package (run 'herotake generate_resolve')")
+        print("     • Route 3: DaVinci Resolve Studio MCP (DEFAULT: live studio session)")
+        print("=" * 76 + "\n")
+        return
+
+    # ACTION 12: DASHBOARD (Interactive HTML Storyboard Card Dashboard)
+    elif args.command in ("dashboard", "review"):
+        import webbrowser
+        from .narrative_engine import generate_storyboard_dashboard
+
+        # Search for narrative_script.json (Teleprompter Mode) OR selected_segments.json (Clip Selection Mode)
+        search_dirs = [ai_edits_dir, target_dir, os.getcwd()]
+        found_script_json = None
+        found_segments_json = None
+
+        for d in search_dirs:
+            if d and os.path.exists(d):
+                cand_script = os.path.join(d, "narrative_script.json")
+                cand_segments = os.path.join(d, "selected_segments.json")
+                if os.path.exists(cand_script) and not found_script_json:
+                    found_script_json = cand_script
+                if os.path.exists(cand_segments) and not found_segments_json:
+                    found_segments_json = cand_segments
+                for root, dirs, files in os.walk(d):
+                    if "narrative_script.json" in files and not found_script_json:
+                        found_script_json = os.path.join(root, "narrative_script.json")
+                    if "selected_segments.json" in files and not found_segments_json:
+                        found_segments_json = os.path.join(root, "selected_segments.json")
+
+        if found_script_json:
+            with open(found_script_json, "r", encoding="utf-8") as f:
+                script_data = json.load(f)
+            project_dir = os.path.dirname(found_script_json)
+            dash_path = generate_storyboard_dashboard(script_data, project_dir)
+            mode_label = "Phase 1B: Teleprompter Ready"
+        elif found_segments_json:
+            with open(found_segments_json, "r", encoding="utf-8") as f:
+                seg_data = json.load(f)
+            project_dir = os.path.dirname(found_segments_json)
+            dash_path = generate_storyboard_dashboard(seg_data.get("segments", []), project_dir, project_title=seg_data.get("project_title"))
+            mode_label = "Phase 1A: Clip Selection Review"
+        else:
+            print("❌ No selected_segments.json or narrative_script.json found in the specified directory.")
+            print("   Run 'herotake analyze --dir <MEDIA_FOLDER>' first to select candidate clips.")
+            sys.exit(1)
+
+        file_url = f"file:///{os.path.abspath(dash_path).replace(os.sep, '/')}"
+
+        print("\n" + "=" * 65)
+        print(f"🎬 HeroTake Interactive Storyboard Dashboard ({mode_label})")
+        print("=" * 65)
+        print(f"✅ Dashboard generated: {dash_path}")
+        print(f"👉 Open in browser:     {file_url}")
+        print("=" * 65 + "\n")
+
+        if getattr(args, "open", True):
+            try:
+                webbrowser.open(file_url)
+            except Exception:
+                pass
+        return
+
+    # ACTION 13: PUBLISH (Phase 4 Social Publishing Suite)
+    elif args.command == "publish":
+        from .narrative_engine import generate_social_publishing_package
+
+        search_dirs = [ai_edits_dir, target_dir, os.getcwd()]
+        found_json = None
+        for d in search_dirs:
+            if d and os.path.exists(d):
+                cand = os.path.join(d, "narrative_script.json")
+                if os.path.exists(cand):
+                    found_json = cand
+                    break
+                for root, dirs, files in os.walk(d):
+                    if "narrative_script.json" in files:
+                        found_json = os.path.join(root, "narrative_script.json")
+                        break
+            if found_json:
+                break
+
+        if not found_json:
+            print("❌ No narrative_script.json found for the locked cut.")
+            sys.exit(1)
+
+        with open(found_json, "r", encoding="utf-8") as f:
+            script_data = json.load(f)
+
+        project_dir = os.path.dirname(found_json)
+        channel_val = getattr(args, "channel", "disha")
+        pkg_path = generate_social_publishing_package(
+            script_data, project_dir, project_title=script_data.get("project_title"), channel=channel_val
+        )
+        file_url = f"file:///{os.path.abspath(pkg_path).replace(os.sep, '/')}"
+
+        print("\n" + "=" * 65)
+        print("🚀 HeroTake Phase 4: Social Publishing Suite Generated")
+        print("=" * 65)
+        print(f"Target Channel   : @{channel_val}")
+        print(f"Package File     : {pkg_path}")
+        print(f"Review Package   : {file_url}")
+        print("-" * 65)
+        print("MANDATORY CREATOR REVIEW GATE:")
+        print("  1. Review titles, description & hashtags in youtube_social_package.md.")
+        print("  2. Confirm your preferred title and copy.")
+        print("  3. Tell agent 'confirmed, upload' to execute live publishing via Studio MCPs.")
+        print("=" * 65 + "\n")
+        return
+
+
 
 if __name__ == "__main__":
     main()

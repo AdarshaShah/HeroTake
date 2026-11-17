@@ -224,123 +224,1041 @@ def format_narrative_markdown(script_data):
         
     return "\n".join(md)
 
-def generate_social_publishing_package(script_data, output_dir, project_title=None):
+def generate_social_publishing_package(script_data, output_dir, project_title=None, channel="disha"):
     """
-    Generates youtube_social_package.md in project archive: Complete publishing suite engineered
-    for maximum YouTube Shorts Feed distribution, high CTR, and viewer engagement.
+    Phase 4: Publishing Suite Generator (Executed Freshly upon "Publish" Command).
+    Generates youtube_social_package.md from the final locked cut for creator review:
+    - 3 Tested High-CTR YouTube Shorts Titles
+    - Channel-Specific YouTube Description with Timestamps & Technical Credits
+    - YouTube Studio SEO Tags
+    - Instagram Reels Hook Caption & Cover Frame Offset
+    - Pinned Engagement Comment
     """
     os.makedirs(output_dir, exist_ok=True)
     out_path = os.path.join(output_dir, "youtube_social_package.md")
     
-    title = project_title or script_data.get("project_title", "Durga Puja 2026")
+    title = project_title or script_data.get("project_title", "Cinematic Reel")
     clean_title = title.replace('_', ' ').replace('-', ' ').title()
+    total_dur = script_data.get('total_duration_sec', 26.5)
+    fps = script_data.get('fps', 60.0)
     
     loop_info = script_data.get("loop_design", {})
     loop_sentence = loop_info.get("combined_sentence", "")
     
-    content = f"""# 🚀 YouTube Shorts & Social Publishing Suite: {clean_title}
+    channel_key = (channel or "disha").lower()
+    
+    if "chop" in channel_key:
+        # Chop Chop Ready Configuration
+        titles = [
+            f"The 15-Minute {clean_title} You Need Tonight! 🍳 #Shorts",
+            f"One Pot, Zero Flop: {clean_title} Masterclass 🔥 #FoodShorts",
+            f"Stop Ordering Takeout! Make This {clean_title} Instead 🤤 #shorts"
+        ]
+        desc = f"""One pot. 15 minutes. Pure flavor, zero sink chaos! 
 
-> **Algorithmic Objective**: Achieve **>70% Stayed to Watch** in the first 2 seconds and **>75% Average Percentage Viewed (APV)** via the Split Hook and Seamless Infinite Loop.
+Master the ultimate {clean_title} with this crisp single-pot recipe. Sizzling aromatics, perfectly locked flavor, and zero dirty bowls.
+
+⏱️ Cook Time: 15 Minutes
+🥘 Pan Type: Heavy-Bottom Cast Iron / Non-stick Skillet
+🎥 Mastered: DaVinci Resolve Studio (1080x1920 @ {fps:.0f} FPS)
+
+#ChopChopReady #OnePotMeal #QuickRecipes #EasyDinner #FoodHacks #Shorts #CookingShorts #Reels"""
+        tags = f"{clean_title.lower()}, one pot meal, 15 minute recipe, quick dinner, easy recipes, cooking shorts, food shorts, chop chop ready, viral recipes"
+        ig_caption = f"""One pot. 15 minutes. Dinner is officially solved! 🍳🔥
+
+Save this {clean_title} for your next busy weekday dinner. Crispy on the edges, juicy in the center, and pure flavor from start to finish.
+
+Drop a 🍳 if you want the exact ingredient breakdown below! 👇
+
+.
+.
+#ChopChopReady #OnePotDinner #QuickMeals #EasyRecipes #FoodShorts #HomeCooking #DinnerIdeas #FoodReels"""
+        pinned_comment = f"What is your go-to comfort meal after a long workday? Let us know in the comments below! 👇🍳"
+        cover_ms = 1200
+    else:
+        # Disha Mil Hi Gayi Configuration
+        titles = [
+            f"Why You Need to Visit {clean_title} Right Now! 🚗✨ #Shorts",
+            f"We Took Our Kia Sonet to {clean_title}... and Found This! 🏔️ #RoadTrip",
+            f"The Real Secret of {clean_title} Nobody Talks About! 😱 #shorts"
+        ]
+        desc = f"""Finding our direction, one journey at a time! 
+
+Join Adarsha & Divya ("Disha") as we take our Kia Sonet on another Friday evening corporate escape to explore the real beauty, honest struggles, and breathtaking sights of {clean_title}.
+
+📍 Destination: {clean_title}
+🚗 Vehicle: Kia Sonet HTX 1.0 Turbo 7-DCT
+⏱️ Duration: {total_dur:.1f}s @ {fps:.0f} FPS (10-bit Rec.2020 / Kodak 2383 Grade)
+
+#DishaMilHiGayi #RoadTripIndia #CoupleTravel #TravelShorts #KiaSonet #IncredibleIndia #Shorts #YouTubeShorts #TravelVlog #Reels"""
+        tags = f"{clean_title.lower()}, disha mil hi gayi, adarsha divya, road trip india, kia sonet travel, travel vlog, couple travel, weekend escape, travel shorts, youtube shorts, viral travel"
+        ig_caption = f"""Log kehte hain raste bhatakne se darna chahiye... lekin jab humsafar sahi ho, toh Disha mil hi jaati hai! ✨🚗
+
+Our latest road trip adventure to {clean_title} is finally here. Real moments, roadside kulhad chai, and memories that make corporate weekdays completely worth it.
+
+Save this route for your next weekend escape! Which destination should we head to next? Drop your recommendation below! 👇
+
+.
+.
+#DishaMilHiGayi #CoupleTravel #RoadTripIndia #KiaSonet #TravelDiaries #WeekendGetaway #IncredibleIndia #TravelReels #ExplorePage"""
+        pinned_comment = f"What is your dream road trip destination in India? Drop your recommendations and we might just drive there next! 👇🚗✨"
+        cover_ms = 1800
+
+    content = f"""# 🚀 Phase 4: Social Publishing Suite — {clean_title}
+
+> **Channel**: `@{channel_key}` | **Locked Runtime**: {total_dur:.1f}s @ {fps:.0f} FPS  
+> **Review Gate**: Creator must review title options, description, and hashtags below, provide feedback, and confirm before live upload.
 
 ---
 
-## 🎯 1. High-CTR YouTube Shorts Titles (Under 60 Characters)
+## 🎯 1. High-CTR Title Options (Choose One)
 
-Pick one title based on your primary audience positioning:
+* **Option 1 (Curiosity & Discovery)**:
+  `{titles[0]}`
+* **Option 2 (Authentic Journey & Vehicle Anchor)**:
+  `{titles[1]}`
+* **Option 3 (Shock / Cognitive Dissonance)**:
+  `{titles[2]}`
 
-* **Option 1 (Curiosity & Shock Hook)**:
-  `Why Everyone in Kolkata is Rushing to See This 🪷 #Shorts`
-* **Option 2 (Material & Craft Innovation Hook)**:
-  `You Won't Believe What This Pandal is Made Of! 😱 #DurgaPuja2026`
-* **Option 3 (Visual Reverence & Grandeur Hook)**:
-  `The Most Unreal Maa Durga Idol in Bengal! ✨ #shorts`
-
-> ⚠️ **First Frame Rule (Shorts Feed Life-or-Death)**:
-> Whichever title you pick, **Frame 1 (00:00:00) MUST visually confirm that exact promise**. If the title mentions the materials, show the macro detail on Frame 1. Never open on crowd tarps, security barriers, or generic signboards!
+> ⚠️ **First Frame Rule**: Frame 1 (00:00:00) must visually confirm the exact promise of the selected title.
 
 ---
 
-## 🔁 2. The Seamless Infinite Loop Architecture
+## 🔁 2. Infinite Loop Verification
 
-When uploaded to YouTube Shorts, this video is rhythmically engineered to loop without a perceptible seam:
-
-* **Final Spoken Line**: *"{loop_info.get('closing_bridge', '')}..."*
-* **Opening Spoken Line**: *"...{loop_info.get('opening_hook', '')}"*
-* **Continuous Loop Audition**:
+* **Final Closing Bridge**: *"{loop_info.get('closing_bridge', '')}..."*
+* **Opening Hook**: *"...{loop_info.get('opening_hook', '')}"*
+* **Auditioned Seamless Sentence**:
   > *"{loop_sentence}"*
 
 ---
 
-## 📝 3. YouTube Shorts Description (Ready to Copy-Paste)
+## 📝 3. YouTube Shorts Description (Ready for Upload)
 
 ```markdown
-Experience the breathtaking artistry of {clean_title} during Durga Puja 2026! From microscopic handcrafted textures to the magnificent divine sanctum, discover how Bengal's master artisans transformed simple raw materials into an architectural masterpiece.
-
-📍 Location: Kolkata, West Bengal
-🎨 Theme / Concept: Handcrafted Devotion & Sustainable Artistry
-⏱️ Duration: {script_data.get('total_duration_sec', 30.0)}s @ {script_data.get('fps', 60.0)} FPS (Mastered in DaVinci Resolve)
-
-#DurgaPuja2026 #KolkataDurgaPuja #PandalHoppers #DurgaPujaKolkata #BengalArt #IndianCulture #IncredibleIndia #Shorts #YouTubeShorts #TrendingShorts #Reels
+{desc}
 ```
 
 ---
 
-## 🏷️ 4. YouTube Studio SEO Tags (1-Click Paste)
-
-Paste these comma-separated tags into **YouTube Studio > Details > Show More > Tags**:
+## 🏷️ 4. YouTube Studio SEO Tags
 
 ```text
-durga puja 2026, kolkata durga puja, {clean_title.lower()}, durga puja pandal, best durga puja pandals in kolkata, kolkata durga puja 2026 shorts, maa durga idol, durga puja theme pandal, kolkata vlog, durga puja parikrama, travel kolkata, indian festivals, puja shorts, viral shorts
+{tags}
 ```
 
 ---
 
-## 📸 5. Instagram Reels Caption & Hashtags
+## 📸 5. Instagram Reels Package
+
+* **Recommended Cover Frame**: `{cover_ms} ms` (Frame where visual payoff is fully revealed)
+* **Share to Feed**: `True`
+* **Caption & Hashtags**:
 
 ```text
-The craftsmanship that left all of Kolkata speechless this year ✨🪷 
-
-From the micro-sculptural details to the grand sanctum sanctorum, {clean_title} is a testament to the unmatched vision of Bengal’s artisans. 
-
-Have you visited this pandal yet? Drop your favorite moment below! 👇
-
-.
-.
-.
-#DurgaPuja2026 #KolkataPuja #DurgaPujaPandal #PandalHopping #KolkataDiaries #IncredibleIndia #BengalCraft #DurgaThakur #ReelsIndia #ExplorePage #ViralReels
+{ig_caption}
 ```
 
 ---
 
-## 💬 6. Pinned Engagement Comment (Triggers Algorithmic Comments)
+## 💬 6. Pinned Engagement Comment
 
-Paste and pin this comment immediately after publishing:
-
-> *"Which detail caught your eye the most—the intricate outer textures or the divine expression of the Maa Durga idol? Let us know in the comments below! 👇✨"*
-
----
-
-## 🎵 7. Monetization & Audio Upload Strategy (100% Ad-Revenue Safe)
-
-> ⚠️ **YouTube Partner Program (YPP) Safety Rule**:
-> Never burn copyrighted pop music directly into the video file in DaVinci Resolve. It risks Content ID claims that strip monetization.
->
-> **Best Practice for 10M Views & Full Monetization**:
-> 1. Export the reel from DaVinci Resolve with **Human Voiceover (A1) + Ambient/Foley (A2)** only.
-> 2. When uploading in the YouTube Shorts mobile app:
->    - Tap **Add Sound** at the top.
->    - Select a trending instrumental or festive track.
->    - Adjust volume: set **Added sound to 10%–15%** and **Original sound to 100%**.
->    - **Result**: The video benefits from YouTube's trending audio algorithm, avoids copyright strikes, and is 100% monetized under the Shorts Creator Pool!
+> *"{pinned_comment}"*
 """
+
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(content)
         
     return out_path
 
+def generate_storyboard_dashboard(data, output_dir, project_title=None, channel="disha", fps=60.0):
+    """
+    Breakpoint 1 Interactive Storyboard Dashboard:
+    - Phase 1A (Clip Selection Mode): Called on selected clips BEFORE voiceover script generation
+      so the creator visually verifies and approves clips, timings, and alternates first.
+    - Phase 1B (Teleprompter Mode): Called on script_data AFTER voiceover script generation
+      so the voiceover script is 100% in sync with confirmed clips, ready for teleprompter recording.
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    out_path = os.path.join(output_dir, "storyboard_dashboard.html")
+    
+    if isinstance(data, list):
+        segments = data
+        title = project_title or "HeroTake Cinematic Cut"
+        total_dur = round(sum(s.get("duration_sec", 2.0) for s in segments), 2)
+        loop_info = {}
+        is_clip_selection = True
+    elif isinstance(data, dict):
+        segments = data.get("segments", [])
+        title = data.get("project_title", project_title or "HeroTake Cinematic Cut")
+        total_dur = round(data.get("total_duration_sec", sum(s.get("duration_sec", 2.0) for s in segments)), 2)
+        loop_info = data.get("loop_design", {})
+        fps = data.get("fps", fps)
+        is_clip_selection = not any(s.get("suggested_voiceover") for s in segments)
+    else:
+        segments = []
+        title = project_title or "HeroTake Cinematic Cut"
+        total_dur = 0.0
+        loop_info = {}
+        is_clip_selection = True
+
+    clean_title = title.replace('_', ' ').replace('-', ' ').title()
+    total_beats = len(segments)
+    loop_sentence = loop_info.get("combined_sentence", "")
+    
+    barcode_blocks_html = []
+    cards_html = []
+    
+    for idx, seg in enumerate(segments):
+        seq = seg.get("sequence", idx + 1)
+        role = seg.get("role", f"Beat {seq}")
+        fname = seg.get("filename") or os.path.basename(seg.get("clip_path", f"Clip_{seq}.mp4"))
+        dur = round(seg.get("duration_sec", 2.0), 2)
+        st_sec = seg.get("start_sec", 0.0)
+        et_sec = seg.get("end_sec", st_sec + dur)
+        st_tc = seg.get("record_timecode") or sec_to_smpte_timecode(st_sec, fps)
+        et_tc = seg.get("end_timecode") or sec_to_smpte_timecode(et_sec, fps)
+        score = float(seg.get("aesthetic_score", 85.0))
+        vis_desc = seg.get("visual_description") or get_scene_visual_summary(fname, ai_vision=seg.get("ai_vision"))
+        vo_line = seg.get("suggested_voiceover", "")
+        vocal_tone = seg.get("vocal_tone", "Warm & Engaging")
+        cadence = seg.get("cadence_direction", "Natural spoken delivery")
+        is_pi = seg.get("is_pattern_interrupt", False) or "pattern" in role.lower()
+        alternates = seg.get("alternates", [])
+        
+        audio_action = seg.get("audio_action", "ambient")
+        audio_cat = seg.get("audio_category", "")
+        is_lcut = seg.get("is_l_cut_candidate", False) or (audio_action == "spotlight_lcut")
+        
+        if is_lcut or audio_cat == "candid_reaction":
+            audio_badge = '<span class="audio-badge lcut">🎙️ CANDID BANTER (0dB)</span>'
+        elif audio_action == "foley_texture" or "foley" in audio_cat:
+            audio_badge = '<span class="audio-badge foley">🍃 FOLEY (-15dB)</span>'
+        else:
+            audio_badge = '<span class="audio-badge mute">🔇 CAMERA MUTED</span>'
+            
+        pct_width = max(3.0, (dur / max(1.0, total_dur)) * 100.0)
+        
+        role_lower = role.lower()
+        if "hook" in role_lower:
+            block_color = "#00E5FF"
+            badge_color = "border-cyan-500/50 text-cyan-400 bg-cyan-950/30"
+        elif "climax" in role_lower or "hero" in role_lower:
+            block_color = "#EF4444"
+            badge_color = "border-red-500/50 text-red-400 bg-red-950/30"
+        elif "loop" in role_lower or "outro" in role_lower:
+            block_color = "#A855F7"
+            badge_color = "border-purple-500/50 text-purple-400 bg-purple-950/30"
+        elif is_pi:
+            block_color = "#F59E0B"
+            badge_color = "border-amber-500/50 text-amber-400 bg-amber-950/30"
+        else:
+            block_color = "#3B82F6"
+            badge_color = "border-blue-500/50 text-blue-400 bg-blue-950/30"
+            
+        barcode_blocks_html.append(f"""
+        <div class="barcode-block" style="width: {pct_width:.1f}%; background-color: {block_color};" 
+             title="B{seq:02d}: {role} ({dur}s)">
+             <span class="barcode-label">B{seq:02d}</span>
+        </div>
+        """)
+        
+        is_live_banter = "[LIVE CANDID BANTER" in vo_line
+        
+        if is_clip_selection or not vo_line:
+            script_pane_html = f"""
+            <div class="script-pane">
+              <div class="section-label-row">
+                <span class="section-label">🗣️ SAYS / VOICEOVER PROMPTER</span>
+                <span class="tone-pill status-pending">⏳ Script Pending Clip Confirmation</span>
+              </div>
+              <div class="teleprompter-box script-pending">
+                <div class="pending-inner">
+                  <span class="pending-icon">⏳</span>
+                  <div class="pending-content">
+                    <div class="pending-title">Voiceover narration will be synthesized once this visual cut is confirmed</div>
+                    <div class="pending-sub">Pacing Target: ~{int(max(1, dur * 2.8))} words @ {dur:.1f}s ({role})</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            """
+        else:
+            script_pane_html = f"""
+            <div class="script-pane">
+              <div class="section-label-row">
+                <span class="section-label">🗣️ SAYS / VOICEOVER PROMPTER</span>
+                <span class="tone-pill">{vocal_tone} &bull; {cadence}</span>
+              </div>
+              <div class="teleprompter-box {'banter-spotlight' if is_live_banter else ''}">
+                {vo_line}
+              </div>
+            </div>
+            """
+
+        alternates_html = ""
+        if alternates and isinstance(alternates, list):
+            alt_rows = []
+            for a in alternates[:2]:
+                afname = a.get("filename", "Alt_Clip")
+                ascore = a.get("aesthetic_score", 80)
+                adur = a.get("duration_sec", dur)
+                alt_rows.append(f'<div class="alt-row"><span class="alt-file">{afname}</span><span class="alt-score">★ {ascore:.0f}</span><span class="alt-dur">{adur:.1f}s</span></div>')
+            alternates_html = f"""
+            <div class="alternates-box">
+              <div class="alternates-header">🔄 Candidate Alternate Takes:</div>
+              <div class="alternates-list">
+                {''.join(alt_rows)}
+              </div>
+            </div>
+            """
+
+        cards_html.append(f"""
+        <div class="beat-card" id="card-{seq}" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}">
+          <div class="card-header">
+            <div class="header-left">
+              <span class="beat-pill {badge_color}">B{seq:02d}</span>
+              <span class="beat-role">{role}</span>
+              {('<span class="pi-badge">⚡ PATTERN INTERRUPT</span>' if is_pi else '')}
+              {audio_badge}
+            </div>
+            <div class="header-right">
+              <span class="timecode-badge">{st_tc} &rarr; {et_tc} ({dur}s)</span>
+              <span class="score-badge">&starf; {score:.0f}</span>
+            </div>
+          </div>
+          
+          <div class="card-body">
+            <div class="visual-pane">
+              <div class="slate-thumbnail">
+                <div class="slate-inner">
+                  <div class="slate-title">{fname}</div>
+                  <div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div>
+                </div>
+              </div>
+              <div class="visual-desc">
+                <div class="section-label">🎬 ON SCREEN</div>
+                <div class="desc-text">{vis_desc}</div>
+              </div>
+              {alternates_html}
+            </div>
+            
+            {script_pane_html}
+          </div>
+          
+          <div class="card-controls">
+            <div class="action-buttons">
+              <button class="btn btn-approve" onclick="toggleApprove({seq})">
+                <span class="btn-icon">✓</span> {'Approve Clip' if is_clip_selection else 'Approve Beat'}
+              </button>
+              <button class="btn btn-reject" onclick="toggleReject({seq})">
+                <span class="btn-icon">✕</span> {'Request Alternate / Trim' if is_clip_selection else 'Request Script Fix'}
+              </button>
+            </div>
+            <div class="feedback-drawer" id="drawer-{seq}" style="display: none;">
+              <div class="feedback-header">Director Note for Cut #{seq}:</div>
+              <div class="quick-tags">
+                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Cut pacing too slow (trim 0.4s)')">⚡ Cut faster</button>
+                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Swap with alternate take')">⇄ Swap take</button>
+                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Audio mismatch / needs louder foley')">🔊 Louder Foley</button>
+                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Protect face safe-zone from overlay')">👤 Protect face</button>
+              </div>
+              <textarea id="note-{seq}" class="feedback-input" placeholder="Type specific directorial critique (reason + fix)..."></textarea>
+            </div>
+          </div>
+        </div>
+        """)
+        
+    phase_badge = "🎬 Phase 1A: Clip Selection" if is_clip_selection else "🎙️ Phase 1B: Teleprompter"
+    
+    if is_clip_selection:
+        phase_banner = """
+        <div class="phase-banner clip-phase">
+          <span class="banner-icon">🎬</span>
+          <div class="banner-text">
+            <strong>PHASE 1A: VISUAL CLIP SELECTION REVIEW</strong> &mdash; 
+            Verify and approve your visual shots below. The voiceover script will be synthesized to match these confirmed clips.
+          </div>
+        </div>
+        """
+    else:
+        phase_banner = """
+        <div class="phase-banner prompter-phase">
+          <span class="banner-icon">🎙️</span>
+          <div class="banner-text">
+            <strong>PHASE 1B: SYNCHRONIZED TELEPROMPTER READY</strong> &mdash; 
+            Voiceover script is locked and 100% in sync with approved clips. Read along during recording.
+          </div>
+        </div>
+        """
+
+    loop_banner_html = ""
+    if loop_sentence:
+        loop_banner_html = f"""
+        <div class="loop-banner">
+          <div class="loop-banner-title">🔁 Seamless Infinite Loop Architecture</div>
+          <div class="loop-banner-text">"{loop_sentence}"</div>
+        </div>
+        """
+
+    confirm_btn_html = '<button class="btn-confirm-clips" onclick="confirmClipsAction()">✨ Lock Clips & Synthesize Script ▶</button>' if is_clip_selection else ''
+
+    html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HeroTake Storyboard: {clean_title}</title>
+  <style>
+    :root {{
+      --bg-dark: #0b0d13;
+      --card-bg: #141721;
+      --card-border: #232938;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --cyan: #00E5FF;
+      --gold: #FFC700;
+      --green: #10B981;
+      --red: #EF4444;
+      --purple: #A855F7;
+      --amber: #F59E0B;
+    }}
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      background: var(--bg-dark);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-main);
+      padding-bottom: 90px;
+      line-height: 1.5;
+    }}
+    .dashboard-header {{
+      background: linear-gradient(180deg, #181d2c 0%, #10141f 100%);
+      border-bottom: 1px solid var(--card-border);
+      padding: 24px 32px 18px 32px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(12px);
+    }}
+    .header-top {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }}
+    .title-group {{ display: flex; align-items: baseline; gap: 14px; }}
+    .project-title {{ font-size: 24px; font-weight: 800; color: #fff; letter-spacing: -0.5px; }}
+    .channel-badge {{
+      background: rgba(255, 199, 0, 0.12);
+      color: var(--gold);
+      border: 1px solid rgba(255, 199, 0, 0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }}
+    .channel-badge.clip-phase {{
+      background: rgba(0, 229, 255, 0.12);
+      color: var(--cyan);
+      border-color: rgba(0, 229, 255, 0.35);
+    }}
+    .meta-pills {{ display: flex; gap: 8px; font-size: 13px; color: var(--text-muted); }}
+    .meta-pill {{
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      padding: 4px 10px;
+      border-radius: 6px;
+    }}
+    .barcode-container {{
+      background: #090a0f;
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }}
+    .barcode-title {{
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }}
+    .barcode-track {{
+      display: flex;
+      height: 28px;
+      border-radius: 4px;
+      overflow: hidden;
+      gap: 2px;
+      background: #1a1e2b;
+    }}
+    .barcode-block {{
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.2s;
+      cursor: pointer;
+    }}
+    .barcode-block:hover {{ opacity: 0.8; filter: brightness(1.2); }}
+    .barcode-label {{ font-size: 10px; font-weight: 800; color: #000; text-shadow: 0 0 2px rgba(255,255,255,0.6); }}
+    
+    .container {{
+      max-width: 1080px;
+      margin: 24px auto;
+      padding: 0 24px;
+    }}
+    
+    .phase-banner {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      font-size: 14px;
+    }}
+    .phase-banner.clip-phase {{
+      background: rgba(0, 229, 255, 0.08);
+      border: 1px solid rgba(0, 229, 255, 0.3);
+      color: #e0f2fe;
+    }}
+    .phase-banner.prompter-phase {{
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #ecfdf5;
+    }}
+    .banner-icon {{ font-size: 20px; }}
+    
+    .loop-banner {{
+      background: linear-gradient(90deg, rgba(168, 85, 247, 0.15) 0%, rgba(0, 229, 255, 0.15) 100%);
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 24px;
+    }}
+    .loop-banner-title {{ font-size: 13px; font-weight: 800; color: var(--cyan); text-transform: uppercase; margin-bottom: 4px; }}
+    .loop-banner-text {{ font-size: 15px; color: #e2e8f0; font-weight: 600; font-style: italic; }}
+    
+    .beat-card {{
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      margin-bottom: 20px;
+      overflow: hidden;
+      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+    }}
+    .beat-card:hover {{
+      border-color: #384259;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }}
+    .beat-card.approved {{
+      border-color: rgba(16, 185, 129, 0.6);
+      box-shadow: 0 0 16px rgba(16, 185, 129, 0.15);
+    }}
+    .beat-card.rejected {{
+      border-color: rgba(239, 68, 68, 0.6);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.15);
+    }}
+    
+    .card-header {{
+      background: #181d2a;
+      padding: 14px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--card-border);
+    }}
+    .header-left {{ display: flex; align-items: center; gap: 10px; }}
+    .beat-pill {{
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      border: 1px solid;
+    }}
+    .beat-role {{ font-weight: 700; font-size: 15px; color: #fff; }}
+    .pi-badge {{
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--amber);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+    }}
+    .audio-badge {{
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      border: 1px solid;
+    }}
+    .audio-badge.lcut {{
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.4);
+    }}
+    .audio-badge.foley {{
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.4);
+    }}
+    .audio-badge.mute {{
+      background: rgba(148, 163, 184, 0.1);
+      color: #94a3b8;
+      border-color: rgba(148, 163, 184, 0.3);
+    }}
+    
+    .header-right {{ display: flex; align-items: center; gap: 10px; }}
+    .timecode-badge {{
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      background: #0d1017;
+      padding: 4px 8px;
+      border-radius: 4px;
+      color: #cbd5e1;
+      border: 1px solid #1f2533;
+    }}
+    .score-badge {{
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+      background: rgba(255, 199, 0, 0.1);
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 199, 0, 0.25);
+    }}
+    
+    .card-body {{
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      padding: 18px 20px;
+    }}
+    @media (max-width: 820px) {{
+      .card-body {{ grid-template-columns: 1fr; }}
+    }}
+    
+    .visual-pane {{ display: flex; flex-direction: column; gap: 10px; }}
+    .slate-thumbnail {{
+      background: #07090d;
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      aspect-ratio: 16/9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }}
+    .slate-inner {{ text-align: center; padding: 12px; }}
+    .slate-title {{ font-size: 13px; font-weight: 700; color: #fff; word-break: break-all; }}
+    .slate-meta {{ font-size: 11px; color: var(--text-muted); margin-top: 4px; }}
+    
+    .section-label {{
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 6px;
+    }}
+    .desc-text {{
+      font-size: 13px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }}
+    
+    .alternates-box {{
+      margin-top: 8px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }}
+    .alternates-header {{
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }}
+    .alternates-list {{ display: flex; flex-direction: column; gap: 4px; }}
+    .alt-row {{
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #cbd5e1;
+    }}
+    .alt-file {{ font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }}
+    .alt-score {{ color: var(--gold); }}
+    .alt-dur {{ color: var(--text-muted); }}
+
+    .script-pane {{ display: flex; flex-direction: column; justify-content: center; }}
+    .section-label-row {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }}
+    .tone-pill {{
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--gold);
+      background: rgba(255, 199, 0, 0.1);
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 199, 0, 0.25);
+    }}
+    .tone-pill.status-pending {{
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--amber);
+      border-color: rgba(245, 158, 11, 0.35);
+    }}
+    
+    .teleprompter-box {{
+      background: #090b10;
+      border: 1px solid #1e2433;
+      border-radius: 10px;
+      padding: 18px 22px;
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.45;
+      color: #ffffff;
+      min-height: 90px;
+      display: flex;
+      align-items: center;
+      letter-spacing: -0.2px;
+    }}
+    .teleprompter-box.banter-spotlight {{
+      background: rgba(239, 68, 68, 0.08);
+      border-color: rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+      font-style: italic;
+    }}
+    .teleprompter-box.script-pending {{
+      background: rgba(245, 158, 11, 0.04);
+      border: 1px dashed rgba(245, 158, 11, 0.35);
+      color: var(--amber);
+    }}
+    .pending-inner {{ display: flex; align-items: center; gap: 14px; }}
+    .pending-icon {{ font-size: 28px; }}
+    .pending-title {{ font-size: 14px; font-weight: 700; color: #fef3c7; }}
+    .pending-sub {{ font-size: 12px; color: var(--text-muted); margin-top: 3px; }}
+    
+    .card-controls {{
+      background: #11141e;
+      border-top: 1px solid var(--card-border);
+      padding: 12px 20px;
+    }}
+    .action-buttons {{ display: flex; gap: 10px; }}
+    .btn {{
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }}
+    .btn-approve {{
+      background: rgba(16, 185, 129, 0.12);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.3);
+    }}
+    .btn-approve:hover {{ background: rgba(16, 185, 129, 0.25); }}
+    .beat-card.approved .btn-approve {{
+      background: var(--green);
+      color: #fff;
+    }}
+    
+    .btn-reject {{
+      background: rgba(239, 68, 68, 0.12);
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.3);
+    }}
+    .btn-reject:hover {{ background: rgba(239, 68, 68, 0.25); }}
+    .beat-card.rejected .btn-reject {{
+      background: var(--red);
+      color: #fff;
+    }}
+    
+    .feedback-drawer {{ margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--card-border); }}
+    .feedback-header {{ font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; }}
+    .quick-tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }}
+    .tag-btn {{
+      background: #1b202e;
+      border: 1px solid #2d354a;
+      color: #cbd5e1;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .tag-btn:hover {{ background: #262d40; border-color: var(--accent); }}
+    .feedback-input {{
+      width: 100%;
+      background: #090b10;
+      border: 1px solid var(--card-border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: #fff;
+      font-size: 13px;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 54px;
+    }}
+    
+    .sticky-footer {{
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(16, 20, 31, 0.95);
+      border-top: 1px solid var(--card-border);
+      padding: 14px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      backdrop-filter: blur(12px);
+      z-index: 100;
+    }}
+    .counter-group {{ display: flex; gap: 14px; font-size: 13px; font-weight: 700; }}
+    .badge-approved {{ color: #34d399; }}
+    .badge-rejected {{ color: #f87171; }}
+    .badge-total {{ color: var(--text-muted); }}
+    .export-group {{ display: flex; gap: 10px; }}
+    .btn-copy {{
+      background: #1e2538;
+      border: 1px solid #333d59;
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    .btn-export {{
+      background: var(--accent);
+      border: 1px solid transparent;
+      color: #fff;
+      padding: 8px 18px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    .btn-confirm-clips {{
+      background: linear-gradient(90deg, #00E5FF 0%, #3B82F6 100%);
+      border: 1px solid transparent;
+      color: #0b0d13;
+      padding: 8px 20px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }}
+  </style>
+</head>
+<body>
+
+  <!-- Sticky Header -->
+  <header class="dashboard-header">
+    <div class="header-top">
+      <div class="title-group">
+        <h1 class="project-title">{clean_title}</h1>
+        <span class="channel-badge {'clip-phase' if is_clip_selection else ''}">{phase_badge}</span>
+      </div>
+      <div class="meta-pills">
+        <span class="meta-pill">⏱️ {total_dur:.1f}s Duration</span>
+        <span class="meta-pill">🎬 {total_beats} Cuts</span>
+        <span class="meta-pill">📱 9:16 Vertical</span>
+        <span class="meta-pill">⚡ {fps:.0f} FPS</span>
+      </div>
+    </div>
+    
+    <!-- Pacing Heatmap Barcode -->
+    <div class="barcode-container">
+      <div class="barcode-title">
+        <span>Pacing Heatmap Strip (Rhythm at a Glance)</span>
+        <span>0:00.0 &rarr; {total_dur:.1f}s</span>
+      </div>
+      <div class="barcode-track">
+        {''.join(barcode_blocks_html)}
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="container">
+    {phase_banner}
+    
+    {loop_banner_html}
+
+    <div class="cards-grid">
+      {''.join(cards_html)}
+    </div>
+  </main>
+
+  <!-- Sticky Action Footer -->
+  <footer class="sticky-footer">
+    <div class="counter-group">
+      <span class="badge-approved" id="count-approved">🟢 0 Approved</span>
+      <span class="badge-rejected" id="count-rejected">🔴 0 Needs Fix</span>
+      <span class="badge-total" id="count-total">Total: {total_beats} Cuts</span>
+    </div>
+    <div class="export-group">
+      <button class="btn-copy" onclick="copyDirectorialNotes()">📋 Copy Notes for Agent</button>
+      <button class="btn-export" onclick="downloadNotesJson()">💾 Download notes.json</button>
+      {confirm_btn_html}
+    </div>
+  </footer>
+
+  <script>
+    const totalBeats = {total_beats};
+    const reviews = {{}};
+
+    function updateCounts() {{
+      let app = 0, rej = 0;
+      for (const k in reviews) {{
+        if (reviews[k].status === 'approved') app++;
+        if (reviews[k].status === 'rejected') rej++;
+      }}
+      document.getElementById('count-approved').innerText = `🟢 ${{app}} Approved`;
+      document.getElementById('count-rejected').innerText = `🔴 ${{rej}} Needs Fix`;
+    }}
+
+    function toggleApprove(seq) {{
+      const card = document.getElementById(`card-${{seq}}`);
+      const drawer = document.getElementById(`drawer-${{seq}}`);
+      card.classList.remove('rejected');
+      card.classList.toggle('approved');
+      drawer.style.display = 'none';
+
+      if (card.classList.contains('approved')) {{
+        reviews[seq] = {{ status: 'approved', note: '' }};
+      }} else {{
+        delete reviews[seq];
+      }}
+      updateCounts();
+    }}
+
+    function toggleReject(seq) {{
+      const card = document.getElementById(`card-${{seq}}`);
+      const drawer = document.getElementById(`drawer-${{seq}}`);
+      card.classList.remove('approved');
+      card.classList.toggle('rejected');
+
+      if (card.classList.contains('rejected')) {{
+        drawer.style.display = 'block';
+        const note = document.getElementById(`note-${{seq}}`).value;
+        reviews[seq] = {{ status: 'rejected', note: note }};
+      }} else {{
+        drawer.style.display = 'none';
+        delete reviews[seq];
+      }}
+      updateCounts();
+    }}
+
+    function appendTag(seq, text) {{
+      const input = document.getElementById(`note-${{seq}}`);
+      if (input.value) {{
+        input.value += '; ' + text;
+      }} else {{
+        input.value = text;
+      }}
+      if (!reviews[seq]) reviews[seq] = {{ status: 'rejected' }};
+      reviews[seq].note = input.value;
+      updateCounts();
+    }}
+
+    function collectAllReviews() {{
+      for (let i = 1; i <= totalBeats; i++) {{
+        const card = document.getElementById(`card-${{i}}`);
+        if (!card) continue;
+        if (card.classList.contains('rejected')) {{
+          const noteVal = document.getElementById(`note-${{i}}`).value;
+          reviews[i] = {{
+            seq: i,
+            role: card.getAttribute('data-role'),
+            file: card.getAttribute('data-file'),
+            status: 'rejected',
+            feedback: noteVal
+          }};
+        }} else if (card.classList.contains('approved')) {{
+          reviews[i] = {{
+            seq: i,
+            role: card.getAttribute('data-role'),
+            file: card.getAttribute('data-file'),
+            status: 'approved',
+            feedback: ''
+          }};
+        }}
+      }}
+      return {{
+        project: "{clean_title}",
+        total_cuts: totalBeats,
+        reviews: reviews,
+        timestamp: new Date().toISOString()
+      }};
+    }}
+
+    function downloadNotesJson() {{
+      const payload = collectAllReviews();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {{ type: 'application/json' }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'notes.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }}
+
+    function copyDirectorialNotes() {{
+      const payload = collectAllReviews();
+      let text = `Directorial Feedback for ${{payload.project}}:\n`;
+      let count = 0;
+      for (const k in payload.reviews) {{
+        const r = payload.reviews[k];
+        if (r.status === 'rejected') {{
+          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || 'Needs swap/fix'}}\n`;
+          count++;
+        }}
+      }}
+      if (count === 0) text += `All ${{totalBeats}} visual cuts approved without adjustments!`;
+      navigator.clipboard.writeText(text).then(() => {{
+        alert('Directorial notes copied to clipboard! Paste directly into chat with your AI Director.');
+      }});
+    }}
+
+    function confirmClipsAction() {{
+      downloadNotesJson();
+      alert('Clips locked! notes.json downloaded.\n\nNow run:\nherotake script\n\nOr tell your AI Director: "Clips approved, generate voiceover script"');
+    }}
+  </script>
+</body>
+</html>
+"""
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(html_content)
+        
+    return out_path
+
+
 def save_narrative_assets(script_data, output_dir):
     """
-    Saves narrative_script.md, narrative_script.json, and youtube_social_package.md inside output_dir.
+    Saves narrative_script.md, narrative_script.json, and storyboard_dashboard.html inside output_dir.
+    NOTE: youtube_social_package.md is deliberately NOT generated here to prevent premature token
+    waste and out-of-sync metadata. It is generated freshly in Phase 4 (Publishing) from the final locked cut.
     """
     os.makedirs(output_dir, exist_ok=True)
     md_path = os.path.join(output_dir, "narrative_script.md")
@@ -353,9 +1271,11 @@ def save_narrative_assets(script_data, output_dir):
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(script_data, f, indent=2)
         
-    social_path = generate_social_publishing_package(script_data, output_dir, project_title=script_data.get("project_title"))
+    dashboard_path = generate_storyboard_dashboard(script_data, output_dir)
         
-    return md_path, json_path, social_path
+    return md_path, json_path, dashboard_path
+
+
 
 def audit_broll_coverage(script_data, manifest_data_or_path, output_dir=None):
     """

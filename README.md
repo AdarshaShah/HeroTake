@@ -36,32 +36,59 @@ For everyday social reels, you finish and export in Drift in seconds. For cinema
 
 ```mermaid
 flowchart TD
-    User([Creator / User]) <-->|Directorial Dialogue| Director[herotake-director]
+    User([Creator / User]) <-->|Directorial Dialogue & Breakpoints| Director[herotake-director]
     
-    subgraph S1["Stage 1: Offline Perception & Audit (Python Engine)"]
-        VAD["audio_scanner (<30ms VAD & Take Classifier)"]
-        KFE["keyframe_extractor (48-cell Storyboard Sheets)"]
-        Profiles["Channel Profiles (profiles/channels/name.md)"]
+    subgraph S1["Phase 1A: Multi-Vector Take Perception & Clip Selection"]
+        VAD["audio_scanner (<30ms VAD & Foley Scoring)"]
+        KFE["keyframe_extractor (96-cell Storyboards @ 4 FPS)"]
+        ClipDash["storyboard_dashboard.html (Phase 1A: Clip Selection Review)"]
     end
     
-    subgraph S2["Stage 2: 1-Shot Timeline Assembly (CutWire Drift MCP)"]
-        Drift["CutWire Drift Timeline\nTrack 0: Overlays | Track 1: Subtitles\nTrack 2: Hero Video Takes | Track 3: Music Bed"]
+    subgraph BP1A["🛑 BREAKPOINT 1A: Visual Clip Approval & Alternate Swapping Gate"]
+        ReviewClips["Creator Approves Visual Sequence & Swaps Takes (notes.json)"]
+    end
+
+    subgraph S1B["Phase 1B: Synchronized Script Synthesis & Teleprompter"]
+        ScriptSync["Cinematic Script Synthesis (narrative_script.md)"]
+        PrompterDash["storyboard_dashboard.html (Phase 1B: Synchronized Teleprompter)"]
+        VO["Creator Records Human Voiceover (voiceover.wav)"]
+    end
+
+    subgraph S2["Phase 2: Modular Post-Voiceover Assembly"]
+        Route1["Route 1: CutWire Drift (540x960 @ 60fps)"]
+        Route2["Route 2: DaVinci Resolve Timeline Package (FCPXML 1.10)"]
+        Route3["Route 3: DaVinci Resolve Studio MCP (DEFAULT: Live Stdio Session)"]
     end
     
-    subgraph S3["Autonomous Background Subagents (invoke_subagent)"]
+    subgraph S3["Phase 3: Interactive Review & Persistent Feedback Learner"]
+        Memory["Persistent Directorial Memory (Auto-learns critique rules into channel profiles)"]
+        ConformGate{"🛑 Cinema Conform Gate ('move to Resolve')"}
+        Resolve["DaVinci Resolve Cinema Conform Alt+A (DWG / Rec.2020 / Kodak 2383)"]
+    end
+
+    subgraph S4["Phase 4: Dual-Platform Publishing Flow"]
+        SocialPkg["Fresh Social Package (youtube_social_package.md)"]
+        PublishGate{"🛑 Creator Review & Confirmation Gate"}
+        Upload["Publishing Actions: YouTube Studio & Instagram Studio MCPs"]
+    end
+
+    subgraph Subagents["Autonomous Background Subagents (invoke_subagent)"]
         Color["herotake-colorist-agent\n(DWG / Rec.2020 / Kodak 2383)"]
         Analytics["herotake-analytics-agent\n(Retention Cliffs / Calibration)"]
     end
 
     Director --> S1
-    S1 --> S2
-    Director -.->|Offloads Color| Color
-    Director -.->|Offloads Analytics| Analytics
-    
-    Drift --> Review{Creator Review in Drift}
-    Review -->|Tier 1: Fast Social Finish| Export[Direct Social Export]
-    Review -.->|Tier 2: 'move to Resolve'| Gate{Explicit Resolve Command?}
-    Gate -->|Yes| Resolve[DaVinci Resolve Cinema Conform Alt+A]
+    S1 --> BP1A
+    BP1A <-->|Visual Sequence Approval| User
+    BP1A -->|Confirmed Clips| S1B
+    S1B <-->|Teleprompter & VO Drop| User
+    S1B -->|Confirmed Voiceover| S2
+    S2 --> S3
+    ConformGate -->|Yes| Resolve
+    S3 --> S4
+    PublishGate -->|Confirmed| Upload
+    Director -.->|Offloads Color Science| Color
+    Director -.->|Offloads Retention Analytics| Analytics
 ```
 
 ---
@@ -77,30 +104,43 @@ flowchart TD
   - **Type 2: Environmental / Diegetic Dialogue** $\to$ Dip Track A2 to -15dB under VO for atmospheric realism.
   - **Type 3: Candid Banter & Organic Reactions (L-Cut Gold)** $\to$ Spotlight Track A2 at 0dB, pausing studio VO so raw couple chemistry is featured unobstructed.
 
-### 2. The 1-Shot CutWire Drift Assembly (5-Track Architecture)
-- Builds a complete timeline directly in **CutWire Drift** via stdio MCP in a single atomic turn across 5 dedicated tracks:
-  - **Track 0**: Branded Kinetic Overlays (Two-tier 3D / Procedural)
-  - **Track 1**: Dialog Subtitles
-  - **Track 2**: Stabilized Video Takes (two-pass keyframe smoothing 25, `tripod: false`)
-  - **Track 3**: Voiceover / Narrative Spine (with automatic `voiceover.mp3` or `vo.wav` discovery)
-  - **Track 4**: Background Music Bed (ducked dynamically under speech)
-- Implements `set_loop_work_area: true` and automatically saves `<Project_Name>.drift` bundles in the project directory.
+### 2. Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)
+- **Phase 1A: Visual Clip Selection Dashboard FIRST**: Generates `storyboard_dashboard.html` in **Clip Selection Mode** *before* generating the voiceover script. The creator visually verifies all candidate shots, inspects durations and alternate candidate takes, and clicks `[Approve Clip ✓]` or `[Swap Take ↺]`.
+- **Phase 1B: Synchronized Voiceover Script & Teleprompter**: Only after clips are confirmed, `narrative_script.md` is synthesized specifically customized to the approved shots and exact timings. The dashboard updates to **Teleprompter Mode** for seamless voiceover recording. Zero out-of-sync lines, zero wasted tokens.
 
-### 3. The Strict DaVinci Resolve & Remotion Gate
-- DaVinci Resolve FCPXML (`project_timeline.fcpxml`), EDL markers (`project_markers.edl`), and deterministic Remotion specs (`remotion_timeline.json`) are compiled **strictly and only upon explicit creator command** (`"move to Resolve"`).
+### 3. Modular Post-Voiceover Assembly (Strict Default to Route 3)
+- Immediately after voiceover ingestion, offers 3 modular assembly paths:
+  - **Route 1: CutWire Drift**: 1-shot rough cut in Drift (`540x960 @ 60fps`, 5 tracks).
+  - **Route 2: DaVinci Resolve Timeline Package (FCPXML 1.10)**: Offline interchange package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) for zero-hang `Alt+A` import.
+  - **Route 3: DaVinci Resolve Studio MCP (Live Session - DEFAULT)**: Connects via live MCP stdio to active DaVinci Resolve Studio, applies the `Laptop_IrisXe_FastVertical_60fps` preset, and constructs the timeline automatically.
+- **No Drift Stabilization (Strict Directorial Rule)**: NEVER apply stabilization (`stabilize_clip`, smoothing, or tripod mode) to video clips in CutWire Drift. Raw camera motion is preserved intact to avoid warping, edge stretching, or cropping.
 - **Strict 3-Track Sound Hierarchy**:
   - **Track A1**: Voiceover Narrative Spine (`lane="-1"`)
-  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, with Type 3 Candid L-Cuts at 0dB and Type 2 Foley at -15dB)
-  - **Track A3**: Background Music Bed (`lane="-3"`)
-- **Resilient Fallback**: Conforming queries live Drift MCP stdio, automatically falling back to local `.drift` bundles or `directorial_plan.json` if Drift is closed.
+  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode)
+  - **Track A3**: Background Music Bed (`lane="-3"`, ducked dynamically under speech)
 
-### 4. Pluggable Channel Brand Profiles
+### 4. Persistent Directorial Feedback Learner
+- **Self-Improving Memory Engine**: Whenever the creator critiques an edit, requests adjustments, or rejects a beat:
+  1. Applies the immediate timeline edit.
+  2. Analyzes the underlying editorial root cause (*reason, not just fix*).
+  3. Commits the crystallized rule into the active channel profile (`profiles/channels/<channel>.md`) under `## 🧠 Persistent Directorial Memory & Learned Rules` and records the change in the `Directorial Feedback Changelog`.
+  4. Automatically pre-ingests learned rules into all future episode drafts.
+
+### 5. Phase 4: Dual-Platform Publishing Suite (Review & Confirmation Gate)
+- **Trigger**: Command *"publish this video"*, *"publish to channel"*, or *"publish"*.
+- **Channel Routing**:
+  - `disha`: YouTube `@dishaMilHiGayi`, Instagram `@dishamilhigayi`
+  - `chopchop`: YouTube `@chopchopready`, Instagram `@chop.chop.ready`
+- **Mandatory Review Gate**: Generates `youtube_social_package.md` freshly from the final locked cut (0 tokens wasted prematurely). Presents title options, description, hashtags, and cover frame in chat. **Never uploads automatically without explicit creator confirmation**.
+- **Actions**: Executes dual publishing via `youtube-studio` and `instagram-studio` MCP servers only upon confirmation.
+
+### 6. Pluggable Channel Brand Profiles
 - Store your channel's narrative rules, host archetypes, vocal rhythm, and visual aesthetics in modular Markdown profiles (`profiles/channels/`):
   - `disha.md`: Corporate couple travel dynamics, highway snack audit, and vulnerable storytelling.
   - `chopchop.md`: High-efficiency single-pot culinary pacing and sensory sound cues.
   - `template.md`: Universal starter template for any new creator.
 
-### 5. Frictionless YouTube Analytics
+### 7. Frictionless YouTube Analytics
 - **Zero-Config Offline Mode (Default)**: Drag and drop your YouTube Studio retention CSV (`Table data.csv`) into the folder. `herotake-analytics-agent` crunches drop-off cliffs instantly offline with zero cloud credentials.
 - **Optional Live Sync**: Follow the 3-step guide in `docs/youtube_setup.md` to enable automated YouTube Data & Reporting API queries.
 

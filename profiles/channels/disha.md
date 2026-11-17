@@ -64,3 +64,50 @@
 - **Capture**: Samsung S24 Ultra 10-bit Rec.2020 / HLG.
 - **Color Target**: DaVinci Wide Gamut $\to$ Kodak 2383 Film Print Emulation. Warm amber highlights, filmic contrast, gentle skin tones, 35mm grain.
 - **Overlays**: Bold sans-serif kinetic subtitles with amber keyword accent badges.
+
+---
+
+## 🧠 6. Persistent Directorial Memory & Learned Rules (Self-Improving Engine)
+
+> **Context Law**: *"The editing tools are identical for everyone; the competitive advantage is the persistent context you give the agent."*  
+> Every time the director provides feedback or rejects a beat during review, HeroTake extracts the root-cause principle (*not just the temporary fix*) and commits it here.
+
+### 📐 Active Directorial Directives (Learned from Production)
+
+#### 🎬 Visuals & Framing
+1. **Face & Eyes Protection Zone**:
+   - Subtitles and HUD overlays must NEVER overlap Adarsha or Divya's facial safe-zone (top 35% of frame). Keep lower-third or central vertical strip clear of eye lines.
+2. **Dynamic B-Roll Movement**:
+   - B-roll clips must feature intentional camera motion (slow push-in, subtle lateral slide, or whip-in). Strictly reject static handheld clips without motivated motion.
+3. **The 4 FPS Apex Principle**:
+   - Always extract storyboards at **4 FPS (0.25s cadence)** to detect the exact peak of natural smiles and laughs, preventing mid-word blinks.
+
+#### 🎙️ Audio & Sound Design
+1. **L-Cut Banter Primacy**:
+   - When authentic couple banter occurs on camera mic (Track A2), pause/duck Studio Voiceover (Track A1) and spotlight A2 at $0\text{ dB}$. Couple chemistry always trumps voiceover narration.
+2. **Diegetic Foley Dipping**:
+   - Highway dhaba foley (chai boiling, kulhad clink, car door thud) sits at $-15\text{ dB}$ under voiceover to preserve documentary realism.
+3. **Audio Transition Timing**:
+   - Acoustic whoosh or cymbal swell must lead the visual scene cut by exactly **1 frame (or ~40ms)** to make transitions feel organic rather than jarring.
+
+#### 🔤 Typography & Brand Elements
+1. **Keyword Color Code**:
+   - Primary captions in Clean White (`#FFFFFF`). Highlight words in Amber Gold (`#FFC700`).
+2. **Screen Recordings & Document Previews**:
+   - Suppress subtitle overlays entirely whenever showing high-density maps, route spreadsheets, or phone screen recordings to prevent visual clutter.
+
+#### ⏱️ Pacing & Retention
+1. **Teaser Hook Constraint**:
+   - Opening teaser must land 5–7 rapid cuts between **0.6s – 0.8s** each. Zero voiceover during the first 5 seconds.
+2. **Infinite Loop Bridge**:
+   - Final outro line must grammatically connect directly back into the opening visual hook of the video.
+
+---
+
+### 📝 Directorial Feedback Changelog
+
+| Date | Episode / Project | Raw Creator Feedback | Root-Cause Analysis | Crystallized Rule Committed |
+| :--- | :--- | :--- | :--- | :--- |
+| *Baseline* | *Channel Profile Launch* | *"Ensure couple chemistry feels real, not scripted."* | Over-scripted voiceover masks genuine candid moments. | **L-Cut Banter Primacy**: Spotlight Track A2 at $0\text{ dB}$ on candid laughs; pause Voiceover A1. |
+| *Baseline* | *Teaser Cut Audits* | *"Teaser felt slow and draggy."* | Static shots $>1.0\text{s}$ kill opening momentum. | **0.6s–0.8s Teaser Cap**: Max 7 cuts in first 5.5s with zero VO. |
+

@@ -1211,12 +1211,13 @@ def generate_project_overlays(
     
     # Load overlay_style preference from directorial_plan.json if present
     plan_style = None
+    plan = {}
     plan_file = os.path.join(output_dir, "directorial_plan.json")
     if os.path.exists(plan_file):
         try:
             with open(plan_file, "r", encoding="utf-8") as pf:
-                p_data = json.load(pf)
-                plan_style = p_data.get("overlay_style")
+                plan = json.load(pf)
+                plan_style = plan.get("overlay_style")
         except Exception:
             pass
 
@@ -1327,9 +1328,9 @@ def generate_project_overlays(
             subline = lines[1][0] if len(lines) > 1 else ""
             tag = ov_custom.get('tag') or ""
         else:
-            headline = ov_custom.get('headline') or seg.get('role') or "HIGHLIGHT"
-            subline = ov_custom.get('subline') or ""
-            tag = ov_custom.get('tag') or ""
+            headline = ov_custom.get('headline') or seg.get('headline') or seg.get('role') or "HIGHLIGHT"
+            subline = ov_custom.get('subline') or seg.get('sub_headline') or ""
+            tag = ov_custom.get('tag') or ov_custom.get('script') or ""
             
             clean_tag = tag.split()[-1] if tag and len(tag.split()) > 1 else tag
             
