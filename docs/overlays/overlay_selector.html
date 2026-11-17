@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .font-serif-italic {
+      font-family: Georgia, 'Playfair Display', 'Times New Roman', serif;
+      font-style: italic;
+    }
+    .font-sans-punch {
+      font-family: 'Segoe UI', Impact, 'Arial Black', -apple-system, sans-serif;
+      font-weight: 900;
+      letter-spacing: -0.025em;
+    }
+    .font-sans-clean {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .bg-concrete {
+      background: linear-gradient(135deg, #a39c94 0%, #c4bdb6 50%, #8c857d 100%);
+    }
+    .bg-dark-studio {
+      background: radial-gradient(circle at 70% 30%, #2b2e3c 0%, #111218 75%);
+    }
+    .bg-warm-sunset {
+      background: linear-gradient(135deg, #3d241c 0%, #1e120c 60%, #120a06 100%);
+    }
+    .bg-bright-day {
+      background: linear-gradient(140deg, #e5e9f0 0%, #d8dee9 100%);
+    }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0 text-xs">
+  <div class="py-2 space-y-2">
+    <!-- Top Bar: Preset Carousel / Pill Selector -->
+    <div class="space-y-1.5 pb-2 border-b border-[var(--card-border)]">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#F9D807] animate-pulse"></span>
+          <span class="font-bold text-[var(--foreground)] tracking-wide uppercase text-[11px]">Overlay Selector</span>
+          <span class="text-[var(--muted-foreground)]">| Curated Aesthetic Library</span>
+        </div>
+        <!-- Background Scene Selector -->
+        <div class="flex items-center gap-1">
+          <button onclick="setBg('dark')" id="btnBg_dark" class="px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[#F9D807] text-[#F9D807] font-medium">Dark</button>
+          <button onclick="setBg('concrete')" id="btnBg_concrete" class="px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Concrete</button>
+          <button onclick="setBg('sunset')" id="btnBg_sunset" class="px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Sunset</button>
+          <button onclick="setBg('bright')" id="btnBg_bright" class="px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">Bright</button>
+        </div>
+      </div>
+
+      <!-- Quick Preset Selector Pills -->
+      <div class="flex gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px]">
+        <button onclick="applyPreset('everyday')" id="p_everyday" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[#F9D807] text-black font-bold border border-[#F9D807] transition-all">✨ Everyday Gold</button>
+        <button onclick="applyPreset('cafe')" id="p_cafe" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#F71735] transition-all">🕹️ Arcade Cafe</button>
+        <button onclick="applyPreset('sunset')" id="p_sunset" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#FF7A45] transition-all">🚗 Road Trip</button>
+        <button onclick="applyPreset('cyber')" id="p_cyber" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#D4FF00] transition-all">⚡ Acid Cyber</button>
+        <button onclick="applyPreset('luxury')" id="p_luxury" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#F4E0A5] transition-all">🍸 Quiet Luxury</button>
+        <button onclick="applyPreset('bistro')" id="p_bistro" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#FF3B30] transition-all">🌶️ Chili Bistro</button>
+        <button onclick="applyPreset('cobalt')" id="p_cobalt" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#00E5FF] transition-all">🌊 Tokyo Cobalt</button>
+        <button onclick="applyPreset('emerald')" id="p_emerald" class="preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] hover:border-[#00F59B] transition-all">🌿 Western Ghats</button>
+      </div>
+    </div>
+
+    <!-- Live Stage Preview with Overlap -->
+    <div id="stage" class="relative w-full rounded-lg overflow-hidden p-6 transition-all duration-300 min-h-[195px] flex flex-col justify-center items-start sm:items-start select-none bg-dark-studio border border-[var(--card-border)] shadow-inner">
+      <div id="textWrapper" class="relative transition-all duration-200 cursor-default flex flex-col pl-2 sm:pl-4">
+        <!-- Line 1: Accent / Serif -->
+        <div id="viewL1" class="font-serif-italic text-[30px] sm:text-[38px] text-white leading-none font-normal relative z-10 select-none">
+          Something
+        </div>
+        <!-- Line 2: Heavy Punch / Sans with Overlap -->
+        <div id="viewL2" class="font-sans-punch text-[38px] sm:text-[48px] text-[#F9D807] leading-none -mt-4 relative z-0 select-none transition-all duration-150">
+          for everyday,
+        </div>
+      </div>
+      <!-- Preset Badge in Stage -->
+      <div class="absolute bottom-2.5 right-3 text-[10px] font-mono text-white/50 tracking-wider uppercase" id="badgePreset">
+        Everyday Gold • White Serif / #F9D807 Bold
+      </div>
+    </div>
+
+    <!-- Controls Row -->
+    <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-[var(--card-border)]">
+      <!-- 1. Text Inputs -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+          <span>Words</span>
+          <button onclick="alignToggle()" id="btnAlign" class="text-[var(--primary)] font-mono text-[10px] hover:underline">Left Align</button>
+        </div>
+        <div class="flex gap-1">
+          <input id="inL1" type="text" value="Something" oninput="onCustomText()" class="w-1/2 px-1.5 py-1 rounded bg-[var(--card)] border border-[var(--card-border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)] text-xs" placeholder="Line 1">
+          <input id="inL2" type="text" value="for everyday," oninput="onCustomText()" class="w-1/2 px-1.5 py-1 rounded bg-[var(--card)] border border-[var(--card-border)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)] text-xs font-bold" placeholder="Line 2">
+        </div>
+      </div>
+
+      <!-- 2. Overlap Slider -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+          <span class="font-semibold text-[var(--foreground)]">Overlap Tuck</span>
+          <span id="txtOverlap" class="font-mono text-[#F9D807]">16px</span>
+        </div>
+        <input id="sliderOverlap" type="range" min="0" max="32" value="16" oninput="syncOverlap()" class="w-full accent-[#F9D807] cursor-pointer">
+      </div>
+
+      <!-- 3. Halo Blur Slider -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+          <span>Halo Glow Blur</span>
+          <span id="txtBlur" class="font-mono text-[var(--foreground)]">16px</span>
+        </div>
+        <input id="sliderBlur" type="range" min="4" max="30" value="16" oninput="syncShadow()" class="w-full accent-[#F9D807] cursor-pointer">
+      </div>
+
+      <!-- 4. Export Buttons -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+          <span>Export Config</span>
+          <button onclick="copyCSS()" id="btnCSS" class="text-[var(--muted-foreground)] font-mono text-[10px] hover:text-[var(--foreground)]">Copy CSS</button>
+        </div>
+        <button onclick="copyTextPlus()" id="btnCopy" class="w-full py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-bold text-[11px] hover:opacity-90 transition whitespace-nowrap shadow-sm">
+          Copy DaVinci Text+ Preset
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PRESETS = {
+      everyday: {
+        name: "Everyday Gold",
+        l1Text: "Something",
+        l1Color: "#FFFFFF",
+        l1Font: "font-serif-italic",
+        l2Text: "for everyday,",
+        l2Color: "#F9D807",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(255, 255, 255, 0.75)",
+        shadowColor: "rgba(0, 0, 0, 0.88)",
+        blur: 16,
+        overlap: 16,
+        desc: "White Serif / #F9D807 Canary Bold",
+        resL2RGB: "0.976, 0.847, 0.027"
+      },
+      cafe: {
+        name: "Arcade Cafe (Gaming Viral)",
+        l1Text: "Ek",
+        l1Color: "#FFFFFF",
+        l1Font: "font-serif-italic",
+        l2Text: "GAMING CAFÉ",
+        l2Color: "#F71735",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(255, 255, 255, 0.95)",
+        shadowColor: "rgba(0, 0, 0, 0.92)",
+        blur: 18,
+        overlap: 14,
+        desc: "White Serif / #F71735 Coral Red Bold",
+        resL2RGB: "0.968, 0.090, 0.207"
+      },
+      sunset: {
+        name: "Sunset Road Trip (Disha Mil Hi Gayi)",
+        l1Text: "Postcards from",
+        l1Color: "#FFF8E7",
+        l1Font: "font-serif-italic",
+        l2Text: "THE HIGHWAY,",
+        l2Color: "#FF7A45",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(255, 215, 175, 0.65)",
+        shadowColor: "rgba(20, 10, 8, 0.90)",
+        blur: 16,
+        overlap: 18,
+        desc: "Warm Cream / #FF7A45 Terracotta Orange",
+        resL2RGB: "1.000, 0.478, 0.270"
+      },
+      cyber: {
+        name: "Acid Cyber (Tech Review)",
+        l1Text: "The secret to",
+        l1Color: "#FFFFFF",
+        l1Font: "font-serif-italic",
+        l2Text: "FUTURE TECH,",
+        l2Color: "#D4FF00",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(212, 255, 0, 0.55)",
+        shadowColor: "rgba(0, 0, 0, 0.95)",
+        blur: 14,
+        overlap: 16,
+        desc: "White Serif / #D4FF00 Acid Lime Bold",
+        resL2RGB: "0.831, 1.000, 0.000"
+      },
+      luxury: {
+        name: "Quiet Luxury (Vogue)",
+        l1Text: "The art of",
+        l1Color: "#F4E0A5",
+        l1Font: "font-serif-italic",
+        l2Text: "SLOW LIVING.",
+        l2Color: "#FFFFFF",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(244, 224, 165, 0.50)",
+        shadowColor: "rgba(10, 10, 15, 0.85)",
+        blur: 12,
+        overlap: 14,
+        desc: "#F4E0A5 Champagne / Platinum White",
+        resL2RGB: "1.000, 1.000, 1.000"
+      },
+      bistro: {
+        name: "Chili Bistro (Chop Chop Ready)",
+        l1Text: "Crispy 5-minute",
+        l1Color: "#FFFFFF",
+        l1Font: "font-serif-italic",
+        l2Text: "CHILI GARLIC,",
+        l2Color: "#FF3B30",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(255, 200, 80, 0.65)",
+        shadowColor: "rgba(15, 5, 5, 0.92)",
+        blur: 16,
+        overlap: 16,
+        desc: "White Serif / #FF3B30 Chili Red Bold",
+        resL2RGB: "1.000, 0.231, 0.188"
+      },
+      cobalt: {
+        name: "Tokyo Cobalt (Night Drive)",
+        l1Text: "Lost in",
+        l1Color: "#FFFFFF",
+        l1Font: "font-serif-italic",
+        l2Text: "SHINJUKU CITY,",
+        l2Color: "#00E5FF",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(0, 229, 255, 0.65)",
+        shadowColor: "rgba(0, 0, 0, 0.95)",
+        blur: 16,
+        overlap: 16,
+        desc: "White Serif / #00E5FF Electric Cobalt",
+        resL2RGB: "0.000, 0.898, 1.000"
+      },
+      emerald: {
+        name: "Western Ghats (Monsoon Vistas)",
+        l1Text: "Deep inside",
+        l1Color: "#F8FAF0",
+        l1Font: "font-serif-italic",
+        l2Text: "THE GHATS,",
+        l2Color: "#00F59B",
+        l2Font: "font-sans-punch",
+        haloColor: "rgba(0, 245, 155, 0.55)",
+        shadowColor: "rgba(5, 15, 10, 0.92)",
+        blur: 16,
+        overlap: 18,
+        desc: "Ivory Milk / #00F59B Emerald Mint",
+        resL2RGB: "0.000, 0.960, 0.607"
+      }
+    };
+
+    let activeKey = 'everyday';
+    let currentBg = 'dark';
+    let isCentered = false;
+
+    const stage = document.getElementById('stage');
+    const textWrapper = document.getElementById('textWrapper');
+    const viewL1 = document.getElementById('viewL1');
+    const viewL2 = document.getElementById('viewL2');
+    const inL1 = document.getElementById('inL1');
+    const inL2 = document.getElementById('inL2');
+    const sliderOverlap = document.getElementById('sliderOverlap');
+    const txtOverlap = document.getElementById('txtOverlap');
+    const sliderBlur = document.getElementById('sliderBlur');
+    const txtBlur = document.getElementById('txtBlur');
+    const badgePreset = document.getElementById('badgePreset');
+    const btnCopy = document.getElementById('btnCopy');
+    const btnCSS = document.getElementById('btnCSS');
+
+    function applyPreset(key) {
+      activeKey = key;
+      const p = PRESETS[key];
+      
+      // Update pills
+      document.querySelectorAll('.preset-pill').forEach(b => {
+        b.className = 'preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--card)] text-[var(--foreground)] border border-[var(--card-border)] transition-all';
+      });
+      const activeBtn = document.getElementById('p_' + key);
+      if (activeBtn) {
+        activeBtn.className = 'preset-pill px-2.5 py-1 rounded-full whitespace-nowrap bg-[var(--primary)] text-[var(--primary-foreground)] font-bold border border-[var(--primary)] transition-all';
+      }
+
+      inL1.value = p.l1Text;
+      inL2.value = p.l2Text;
+      viewL1.textContent = p.l1Text;
+      viewL2.textContent = p.l2Text;
+      viewL1.style.color = p.l1Color;
+      viewL2.style.color = p.l2Color;
+
+      sliderOverlap.value = p.overlap;
+      sliderBlur.value = p.blur;
+      badgePreset.textContent = p.name + ' • ' + p.desc;
+
+      syncOverlap();
+      syncShadow();
+    }
+
+    function onCustomText() {
+      viewL1.textContent = inL1.value || ' ';
+      viewL2.textContent = inL2.value || ' ';
+    }
+
+    function syncOverlap() {
+      const ov = parseInt(sliderOverlap.value, 10);
+      txtOverlap.textContent = ov + 'px';
+      viewL2.style.marginTop = `-${ov}px`;
+    }
+
+    function syncShadow() {
+      const b = parseInt(sliderBlur.value, 10);
+      txtBlur.textContent = b + 'px';
+      const p = PRESETS[activeKey] || PRESETS.everyday;
+
+      let halo = p.haloColor;
+      if (currentBg === 'concrete' || currentBg === 'bright') {
+        halo = 'rgba(255, 255, 255, 0.95)';
+      }
+      
+      textWrapper.style.filter = `drop-shadow(0px 0px ${b}px ${halo}) drop-shadow(0px ${Math.round(b*0.35)}px ${Math.round(b*0.8)}px ${p.shadowColor})`;
+    }
+
+    function setBg(type) {
+      currentBg = type;
+      ['dark', 'concrete', 'sunset', 'bright'].forEach(t => {
+        const btn = document.getElementById('btnBg_' + t);
+        if (btn) btn.className = 'px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      });
+      const act = document.getElementById('btnBg_' + type);
+      if (act) act.className = 'px-1.5 py-0.5 rounded text-[10px] bg-[var(--card)] border border-[#F9D807] text-[#F9D807] font-medium';
+
+      stage.className = 'relative w-full rounded-lg overflow-hidden p-6 transition-all duration-300 min-h-[195px] flex flex-col justify-center select-none border border-[var(--card-border)] shadow-inner ' + 
+        (isCentered ? 'items-center' : 'items-start');
+
+      if (type === 'dark') stage.classList.add('bg-dark-studio');
+      else if (type === 'concrete') stage.classList.add('bg-concrete');
+      else if (type === 'sunset') stage.classList.add('bg-warm-sunset');
+      else if (type === 'bright') stage.classList.add('bg-bright-day');
+
+      syncShadow();
+    }
+
+    function alignToggle() {
+      isCentered = !isCentered;
+      document.getElementById('btnAlign').textContent = isCentered ? 'Center Align' : 'Left Align';
+      stage.className = stage.className.replace(/items-(start|center)/g, isCentered ? 'items-center' : 'items-start');
+      textWrapper.className = isCentered ? 'relative transition-all duration-200 cursor-default flex flex-col items-center text-center' : 'relative transition-all duration-200 cursor-default flex flex-col pl-2 sm:pl-4';
+    }
+
+    function copyTextPlus() {
+      const p = PRESETS[activeKey] || PRESETS.everyday;
+      const b = sliderBlur.value;
+      const ov = sliderOverlap.value;
+
+      const code = 
+`=== DAVINCI RESOLVE TEXT+ PRESET [${p.name.toUpperCase()}] ===
+[1. Layout & Interlock Overlap]
+• Alignment: ${isCentered ? 'Center' : 'Left'}
+• Text Tab -> Line Spacing: 0.800 (tucks line 2 upwards by ~${ov}px)
+• Alternative Dual Layer:
+  - Track V2 (Line 1): ${p.l1Color} Serif Italic (Georgia/Playfair)
+  - Track V1 (Line 2): ${p.l2Color} Bold Sans (Arial Black/Montserrat 900)
+  - Shift Track V1 Y Position by +0.018 in Inspector
+
+[2. Shading Elements (The Gaming Cafe Diffuse Halo)]
+• Element 1 (Fill): Text Color Enabled
+  - Line 1 Color: ${p.l1Color}
+  - Line 2 Color: ${p.l2Color} [RGB Normalized: ${p.resL2RGB}]
+• Element 2 (Halo Glow): Enabled
+  - Appearance: Text Fill | Color: Pure White (or match footage)
+  - Softness X/Y: ${b}.0 / ${b}.0 | Glow: 0.650 | Level: Character
+• Element 3 (Drop Shadow): Enabled
+  - Offset Y: -0.008 | Softness X/Y: 12.0 | Opacity: 0.880`;
+
+      navigator.clipboard.writeText(code).then(() => {
+        btnCopy.textContent = 'Copied to Clipboard!';
+        btnCopy.classList.add('bg-green-600');
+        setTimeout(() => {
+          btnCopy.textContent = 'Copy DaVinci Text+ Preset';
+          btnCopy.classList.remove('bg-green-600');
+        }, 2000);
+      });
+    }
+
+    function copyCSS() {
+      const p = PRESETS[activeKey] || PRESETS.everyday;
+      const b = sliderBlur.value;
+      const ov = sliderOverlap.value;
+      const css = 
+`/* ${p.name} CSS Overlay */
+.overlay-container {
+  display: flex;
+  flex-direction: column;
+  align-items: ${isCentered ? 'center' : 'flex-start'};
+  filter: drop-shadow(0px 0px ${b}px ${p.haloColor}) drop-shadow(0px ${Math.round(b*0.35)}px ${Math.round(b*0.8)}px ${p.shadowColor});
+}
+.overlay-line1 {
+  font-family: Georgia, 'Playfair Display', serif;
+  font-style: italic;
+  color: ${p.l1Color};
+  font-size: 38px;
+  line-height: 1;
+  position: relative;
+  z-index: 10;
+}
+.overlay-line2 {
+  font-family: Impact, 'Arial Black', sans-serif;
+  font-weight: 900;
+  color: ${p.l2Color};
+  font-size: 48px;
+  line-height: 1;
+  margin-top: -${ov}px;
+  position: relative;
+  z-index: 0;
+}`;
+
+      navigator.clipboard.writeText(css).then(() => {
+        btnCSS.textContent = 'Copied!';
+        setTimeout(() => { btnCSS.textContent = 'Copy CSS'; }, 1800);
+      });
+    }
+
+    // Init
+    applyPreset('everyday');
+  </script>
+</body>
+</html>

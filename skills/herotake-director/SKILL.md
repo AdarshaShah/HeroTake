@@ -111,13 +111,28 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
 
 ---
 
-#### 🛑 BREAKPOINT 1B: Voiceover Recording Gate (MANDATORY HALT)
+#### 🛑 BREAKPOINT 1B: Voiceover Recording & Overlay Design Selection Gate (MANDATORY HALT)
 1. **Deliver Synchronized Teleprompter & Script**:
    - Present clickable links to `storyboard_dashboard.html` (Teleprompter Mode) and `narrative_script.md`.
-2. **Voiceover Ingestion**:
+2. **Mandatory Overlay Design Selection (The Overlay Selector)**:
+   - While presenting the voiceover script or awaiting recording, **ALWAYS prompt the creator to select their desired Overlay Design Style** for the video based on the **Overlay Selector Matrix**:
+     * Embed or link the interactive **Overlay Selector** (`overlay_selector.html`).
+     * Present the curated presets tailored to the episode's vibe:
+       - **✨ Everyday Gold**: White Serif Italic + Electric Canary Yellow (`#F9D807`) + Dual White Halo
+       - **🕹️ Arcade Cafe**: White Serif + Coral Red (`#F71735`) + Intense White Halo
+       - **🚗 Road Trip**: Warm Cream (`#FFF8E7`) + Terracotta Orange (`#FF7A45`) + Dusk Umber Shadow (*Default for Disha Mil Hi Gayi travel episodes*)
+       - **⚡ Acid Cyber**: White + Acid Lime (`#D4FF00`) + Void Shadow
+       - **🍸 Quiet Luxury**: Champagne Gold (`#F4E0A5`) + Platinum White (`#FFFFFF`)
+       - **🌶️ Chili Bistro**: White + Searing Chili Red (`#FF3B30`) (*Default for Chop Chop Ready food episodes*)
+       - **🌊 Tokyo Cobalt**: White + Electric Cyan Blue (`#00E5FF`)
+       - **🌿 Western Ghats**: Ivory Milk (`#F8FAF0`) + Emerald Mint (`#00F59B`)
+     * Capture creator's confirmation (preset name, overlap tuck amount, halo blur).
+3. **Voiceover Ingestion**:
    - Prompt creator to record human voiceover reading from the teleprompter (`voiceover.wav` / `vo.wav`).
-3. **Transition to Phase 2**:
-   - Move to Modular Assembly Routes upon audio confirmation.
+4. **Transition to Phase 2 (DaVinci Resolve Assembly)**:
+   - Enforce the selected overlay design across all timeline text elements (titles, hook badges, lower thirds) using:
+     * **Editorial Tuck Overlap**: Line 1 Serif Italic descenders overlapping Line 2 by ~16px (`Line Spacing: 0.780 – 0.820` or Track V2 / V1 dual-layering).
+     * **Gaming Café Diffuse Halo Shadow**: Shading Element 2 enabled with white/soft glow (`Softness: 16.0–18.0`, `Glow: 0.65`) + Element 3 ambient drop shadow (`Softness: 12.0`, `Opacity: 0.88`). Zero harsh comic-book outlines.
 
 
 ---

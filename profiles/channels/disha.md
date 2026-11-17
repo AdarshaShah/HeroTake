@@ -102,6 +102,9 @@
    - Primary captions in Clean White (`#FFFFFF`). Highlight words in Amber Gold (`#FFC700`).
 2. **Screen Recordings & Document Previews**:
    - Suppress subtitle overlays entirely whenever showing high-density maps, route spreadsheets, or phone screen recordings to prevent visual clutter.
+3. **Mandatory Overlay Selection Gate & Editorial Tuck Law**:
+   - During voiceover review at Breakpoint 1B, the agent must ALWAYS present the **Overlay Selector** and ask the creator to choose the title/hook style (default recommendation for travel: *Sunset Road Trip* or *Everyday Gold*).
+   - Enforce the signature **Editorial Tuck Overlap** (Line 1 Serif Italic descenders overlapping Line 2 by ~16px, `Line Spacing: 0.800`) and the **Gaming Café Diffuse Halo Shadow** (`Element 2: Glow 0.65, Softness 16.0`) across all DaVinci Resolve Text+ titles. Zero harsh comic-book outlines.
 
 #### ⏱️ Pacing & Retention
 1. **Teaser Hook Constraint**:
@@ -118,4 +121,5 @@
 | *Baseline* | *Channel Profile Launch* | *"Ensure couple chemistry feels real, not scripted."* | Over-scripted voiceover masks genuine candid moments. | **L-Cut Banter Primacy**: Spotlight Track A2 at $0\text{ dB}$ on candid laughs; pause Voiceover A1. |
 | *Baseline* | *Teaser Cut Audits* | *"Teaser felt slow and draggy."* | Static shots $>1.0\text{s}$ kill opening momentum. | **0.6s–0.8s Teaser Cap**: Max 7 cuts in first 5.5s with zero VO. |
 | 2026-11-17 | Banerjeeoli's Pizzeria (Food Diaries) | *"can my voice and divya's voice be added in 2 different layers?"* + *"always do this way"* | Flattening dual vocalists onto a single track prevents independent vocal processing, EQ tailoring, and level balancing. | **Mandatory Dual-Layer Dialogue Law**: Divya and Adarsha must always be placed on separate dedicated audio layers (Track A4: `VO_Divya`, Track A5: `VO_Adarsha`) with individual clips frame-aligned. |
+| 2026-11-17 | System Directorial Constitution | *"always ask for overly design selection during voice over based on this overlay selector and apply the same for the video"* | Video overlays felt disconnected from creator intent or defaulted to generic styling; presenting the Overlay Selector during voiceover synchronizes visual typography with the narrative tone before assembly. | **Mandatory Overlay Selection Gate**: Always prompt the creator for overlay design selection using the Overlay Selector at Breakpoint 1B (Voiceover Stage) and enforce the chosen preset, editorial tuck overlap (~16px), and diffuse halo shadow in DaVinci Resolve Text+. |
 

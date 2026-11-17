@@ -81,6 +81,9 @@
    - Clean sans-serif pills placed at the lower-third, clear of the bottom 250px mobile UI zone.
 2. **Timer Accuracy**:
    - Countdown timer badges must match real recipe time estimates (e.g. `12 MIN COOK`).
+3. **Mandatory Overlay Selection Gate & Editorial Tuck Law**:
+   - During voiceover review at Breakpoint 1B, always present the **Overlay Selector** and ask the creator to choose the title/hook style (default recommendation for food/recipes: *Chili Bistro* or *Everyday Gold*).
+   - Enforce the signature **Editorial Tuck Overlap** (Line 1 Serif Italic descenders overlapping Line 2 by ~16px, `Line Spacing: 0.800`) and the **Gaming Café Diffuse Halo Shadow** (`Element 2: Glow 0.65, Softness 16.0`) across all DaVinci Resolve Text+ titles. Zero harsh comic-book outlines.
 
 ---
 
@@ -91,4 +94,5 @@
 | *Baseline* | *Culinary Audio Audit* | *"Music overpowered the sear sound."* | Flat audio bed drowns sensory foley cues. | **Zero Dead Air Foley Law**: Duck music to $-18\text{ dB}$ on active sizzling/chopping on Track A2. |
 | *Baseline* | *Hook Pacing Audit* | *"Took too long to see the final dish."* | Delaying the payoff causes viewer drop-off in food shorts. | **First-Frame Payoff**: Hero bite or finished dish must be shown in the first 1.2s. |
 | 2026-11-17 | Banerjeeoli's Pizzeria (Food Diaries) | *"can my voice and divya's voice be added in 2 different layers?"* + *"always do this way"* | Flattening dual vocalists onto a single track prevents independent vocal processing, EQ tailoring, and level balancing. | **Mandatory Dual-Layer Dialogue Law**: Divya and Adarsha must always be placed on separate dedicated audio layers (Track A4: `VO_Divya`, Track A5: `VO_Adarsha`) with individual clips frame-aligned. |
+| 2026-11-17 | System Directorial Constitution | *"always ask for overly design selection during voice over based on this overlay selector and apply the same for the video"* | Video overlays felt disconnected from creator intent or defaulted to generic styling; presenting the Overlay Selector during voiceover synchronizes visual typography with the narrative tone before assembly. | **Mandatory Overlay Selection Gate**: Always prompt the creator for overlay design selection using the Overlay Selector at Breakpoint 1B (Voiceover Stage) and enforce the chosen preset, editorial tuck overlap (~16px), and diffuse halo shadow in DaVinci Resolve Text+. |
 
