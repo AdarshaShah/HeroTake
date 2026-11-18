@@ -816,7 +816,6 @@ def main():
     # ACTION 11: DEMO (5-Second Smoke Test)
     elif args.command == "demo":
         from .config import FFMPEG_PATH
-        from .audio_scanner import scan_clip_audio_context
 
         print("\n" + "=" * 65)
         print("🎬 HeroTake Demo: 5-Second Pipeline Smoke Test")
@@ -854,7 +853,6 @@ def main():
 
     # ACTION: SCRIPT (Phase 1B: Synthesize Voiceover Script on Confirmed Clips)
     elif args.command == "script":
-        from .narrative_engine import generate_cinematic_narrative_script, save_narrative_assets, generate_storyboard_dashboard
 
         search_dirs = [ai_edits_dir, target_dir, os.getcwd()]
         found_segments_json = None
@@ -937,7 +935,6 @@ def main():
     # ACTION 12: DASHBOARD (Interactive HTML Storyboard Card Dashboard)
     elif args.command in ("dashboard", "review"):
         import webbrowser
-        from .narrative_engine import generate_storyboard_dashboard
 
         # Search for narrative_script.json (Teleprompter Mode) OR selected_segments.json (Clip Selection Mode)
         search_dirs = [ai_edits_dir, target_dir, os.getcwd()]
