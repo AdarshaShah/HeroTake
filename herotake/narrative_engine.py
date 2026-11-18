@@ -371,6 +371,89 @@ Save this route for your next weekend escape! Which destination should we head t
         
     return out_path
 
+def ensure_preview_clips(segments, output_dir):
+    """
+    Generates fast, browser-compatible trimmed .mp4 video preview clips
+    and a concatenated full sequence preview in output_dir/previews/
+    so the creator can actively playback shots and the full reel directly in the dashboard.
+    """
+    if not segments:
+        return None
+    previews_dir = os.path.join(output_dir, "previews")
+    os.makedirs(previews_dir, exist_ok=True)
+    concat_list_path = os.path.join(previews_dir, "concat_list.txt")
+
+    try:
+        from .config import FFMPEG_PATH
+    except ImportError:
+        try:
+            from herotake.config import FFMPEG_PATH
+        except Exception:
+            FFMPEG_PATH = None
+
+    import shutil
+    import subprocess
+    ffmpeg_bin = FFMPEG_PATH if (FFMPEG_PATH and os.path.exists(FFMPEG_PATH)) else (shutil.which("ffmpeg") or "ffmpeg")
+
+    needed = False
+    for idx, seg in enumerate(segments):
+        seq = seg.get("sequence", idx + 1)
+        out_clip = os.path.join(previews_dir, f"cut_{seq:02d}.mp4")
+        if not os.path.exists(out_clip):
+            needed = True
+            break
+
+    full_reel = os.path.join(previews_dir, "full_preview_reel.mp4")
+    if not os.path.exists(full_reel):
+        needed = True
+
+    if not needed:
+        return previews_dir
+
+    valid_clips = []
+    with open(concat_list_path, "w", encoding="utf-8") as cf:
+        for idx, seg in enumerate(segments):
+            seq = seg.get("sequence", idx + 1)
+            src = seg.get("clip_path")
+            if not src or not os.path.exists(src):
+                continue
+            st = float(seg.get("start_sec", 0.0))
+            dur = float(seg.get("duration_sec", 2.0))
+            out_clip = os.path.join(previews_dir, f"cut_{seq:02d}.mp4")
+
+            if not os.path.exists(out_clip):
+                cmd = [
+                    ffmpeg_bin, "-y", "-v", "error",
+                    "-ss", str(st), "-t", str(dur),
+                    "-i", src,
+                    "-vf", "scale=360:640:force_original_aspect_ratio=decrease,pad=360:640:(ow-iw)/2:(oh-ih)/2",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                    "-pix_fmt", "yuv420p",
+                    "-an",
+                    out_clip
+                ]
+                try:
+                    subprocess.run(cmd, check=True)
+                except Exception:
+                    continue
+            cf.write(f"file 'cut_{seq:02d}.mp4'\n")
+            valid_clips.append(out_clip)
+
+    if valid_clips and os.path.exists(concat_list_path):
+        concat_cmd = [
+            ffmpeg_bin, "-y", "-v", "error",
+            "-f", "concat", "-safe", "0",
+            "-i", concat_list_path,
+            "-c", "copy",
+            full_reel
+        ]
+        try:
+            subprocess.run(concat_cmd, check=True)
+        except Exception:
+            pass
+
+    return previews_dir
+
 def generate_storyboard_dashboard(data, output_dir, project_title=None, channel="disha", fps=60.0):
     """
     Breakpoint 1 Interactive Storyboard Dashboard:
@@ -406,6 +489,12 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     total_beats = len(segments)
     loop_sentence = loop_info.get("combined_sentence", "")
     
+    # Ensure browser-compatible playback preview clips are available in output_dir/previews/
+    try:
+        ensure_preview_clips(segments, output_dir)
+    except Exception as e:
+        print(f"[WARN] Failed to generate browser preview clips: {e}")
+
     barcode_blocks_html = []
     cards_html = []
     
@@ -513,6 +602,25 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
             </div>
             """
 
+        preview_rel = f"previews/cut_{seq:02d}.mp4"
+        preview_abs = os.path.join(output_dir, preview_rel)
+        if os.path.exists(preview_abs):
+            visual_media_html = f"""
+            <div class="video-preview-container">
+              <video src="{preview_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>
+              <div class="video-badge-overlay">{dur}s &bull; Cut #{seq:02d}</div>
+            </div>
+            """
+        else:
+            visual_media_html = f"""
+            <div class="slate-thumbnail">
+              <div class="slate-inner">
+                <div class="slate-title">{fname}</div>
+                <div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div>
+              </div>
+            </div>
+            """
+
         cards_html.append(f"""
         <div class="beat-card" id="card-{seq}" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}">
           <div class="card-header">
@@ -530,12 +638,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           
           <div class="card-body">
             <div class="visual-pane">
-              <div class="slate-thumbnail">
-                <div class="slate-inner">
-                  <div class="slate-title">{fname}</div>
-                  <div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div>
-                </div>
-              </div>
+              {visual_media_html}
               <div class="visual-desc">
                 <div class="section-label">🎬 ON SCREEN</div>
                 <div class="desc-text">{vis_desc}</div>
@@ -598,6 +701,22 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         <div class="loop-banner">
           <div class="loop-banner-title">🔁 Seamless Infinite Loop Architecture</div>
           <div class="loop-banner-text">"{loop_sentence}"</div>
+        </div>
+        """
+
+    full_reel_rel = "previews/full_preview_reel.mp4"
+    full_reel_abs = os.path.join(output_dir, full_reel_rel)
+    full_reel_hero_html = ""
+    if os.path.exists(full_reel_abs):
+        full_reel_hero_html = f"""
+        <div class="full-reel-hero">
+          <div class="full-reel-header">
+            <span class="full-reel-title">🎬 Full Master Cut Preview ({total_dur:.1f}s Sequence)</span>
+            <span class="full-reel-sub">Vertical 9:16 &bull; {total_beats} Shots Assembled &bull; Press Play to Watch Full Cut</span>
+          </div>
+          <div class="full-reel-player-box">
+            <video src="{full_reel_rel}" controls loop playsinline preload="auto" class="hero-video-player"></video>
+          </div>
         </div>
         """
 
@@ -845,6 +964,83 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     
     .visual-pane {{ display: flex; flex-direction: column; gap: 10px; }}
+    .video-preview-container {{
+      position: relative;
+      width: 100%;
+      aspect-ratio: 9/16;
+      max-height: 440px;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--card-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .beat-video-player {{
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }}
+    .video-badge-overlay {{
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(0, 0, 0, 0.75);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 4px;
+      backdrop-filter: blur(4px);
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }}
+    .full-reel-hero {{
+      background: linear-gradient(135deg, rgba(20, 24, 35, 0.95) 0%, rgba(11, 13, 19, 0.98) 100%);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0, 229, 255, 0.08);
+    }}
+    .full-reel-header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }}
+    .full-reel-title {{
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--cyan);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .full-reel-sub {{
+      font-size: 13px;
+      color: var(--text-muted);
+    }}
+    .full-reel-player-box {{
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
+      aspect-ratio: 9/16;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+      border: 1px solid #232938;
+    }}
+    .hero-video-player {{
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }}
     .slate-thumbnail {{
       background: #07090d;
       border: 1px solid var(--card-border);
@@ -1102,6 +1298,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
   <main class="container">
     {phase_banner}
     
+    {full_reel_hero_html}
+
     {loop_banner_html}
 
     <div class="cards-grid">
