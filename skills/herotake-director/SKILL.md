@@ -79,6 +79,8 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
    - Groups candidates into the narrative beat structure and identifies the **Primary Recommended Cut** and the **Best Alternate Takes** for every beat.
 4. **Compile Interactive Clip Dashboard (`storyboard_dashboard.html`) FIRST**:
    - Compiles `storyboard_dashboard.html` in **Phase 1A: Clip Selection Mode** *before* generating the voiceover script!
+   - **Playable Video Preview Mandate**: Always automatically generates fast browser-compatible trimmed MP4 video preview clips (`previews/cut_{seq}.mp4`), candidate alternate take clips (`previews/alt_{seq}_{idx}.mp4`), and the full master sequence preview reel (`previews/full_preview_reel.mp4`).
+   - **Interactive Take Carousel & Alternate Swapper**: Every card features an interactive horizontal take carousel with take tabs (`★ Primary Cut`, `🔄 Alt 1`, `🔄 Alt 2`). Clicking an alternate candidate take smoothly scrolls right to that take's card/player and provides a one-click `[⇄ Use This Alternate Take]` button that immediately updates active cut selection and notes.
    - Saves `selected_segments.json` in the project directory.
 
 ---

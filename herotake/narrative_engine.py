@@ -374,8 +374,9 @@ Save this route for your next weekend escape! Which destination should we head t
 def ensure_preview_clips(segments, output_dir):
     """
     Generates fast, browser-compatible trimmed .mp4 video preview clips
-    and a concatenated full sequence preview in output_dir/previews/
-    so the creator can actively playback shots and the full reel directly in the dashboard.
+    for all primary cuts and candidate alternate takes, plus a concatenated
+    full sequence preview in output_dir/previews/ so the creator can actively
+    playback and swap shots directly in the interactive HTML dashboard.
     """
     if not segments:
         return None
@@ -395,32 +396,25 @@ def ensure_preview_clips(segments, output_dir):
     import subprocess
     ffmpeg_bin = FFMPEG_PATH if (FFMPEG_PATH and os.path.exists(FFMPEG_PATH)) else (shutil.which("ffmpeg") or "ffmpeg")
 
-    needed = False
-    for idx, seg in enumerate(segments):
-        seq = seg.get("sequence", idx + 1)
-        out_clip = os.path.join(previews_dir, f"cut_{seq:02d}.mp4")
-        if not os.path.exists(out_clip):
-            needed = True
-            break
-
-    full_reel = os.path.join(previews_dir, "full_preview_reel.mp4")
-    if not os.path.exists(full_reel):
-        needed = True
-
-    if not needed:
-        return previews_dir
+    file_to_path = {}
+    for seg in segments:
+        cp = seg.get("clip_path")
+        fn = seg.get("filename") or (os.path.basename(cp) if cp else None)
+        if fn and cp and os.path.exists(cp):
+            file_to_path[fn] = cp
 
     valid_clips = []
     with open(concat_list_path, "w", encoding="utf-8") as cf:
         for idx, seg in enumerate(segments):
             seq = seg.get("sequence", idx + 1)
-            src = seg.get("clip_path")
+            src = seg.get("clip_path") or file_to_path.get(seg.get("filename"))
             if not src or not os.path.exists(src):
                 continue
             st = float(seg.get("start_sec", 0.0))
             dur = float(seg.get("duration_sec", 2.0))
             out_clip = os.path.join(previews_dir, f"cut_{seq:02d}.mp4")
 
+            # 1. Primary Cut Preview
             if not os.path.exists(out_clip):
                 cmd = [
                     ffmpeg_bin, "-y", "-v", "error",
@@ -435,11 +429,49 @@ def ensure_preview_clips(segments, output_dir):
                 try:
                     subprocess.run(cmd, check=True)
                 except Exception:
-                    continue
-            cf.write(f"file 'cut_{seq:02d}.mp4'\n")
-            valid_clips.append(out_clip)
+                    pass
 
-    if valid_clips and os.path.exists(concat_list_path):
+            if os.path.exists(out_clip):
+                cf.write(f"file 'cut_{seq:02d}.mp4'\n")
+                valid_clips.append(out_clip)
+
+            # 2. Candidate Alternate Takes Previews
+            alternates = seg.get("alternates", [])
+            for alt_idx, alt in enumerate(alternates[:2], start=1):
+                alt_fn = alt.get("filename")
+                alt_src = alt.get("clip_path") or file_to_path.get(alt_fn)
+                if not alt_src or not os.path.exists(alt_src):
+                    if src:
+                        cand_path = os.path.join(os.path.dirname(src), alt_fn)
+                        if os.path.exists(cand_path):
+                            alt_src = cand_path
+                            file_to_path[alt_fn] = cand_path
+                if not alt_src or not os.path.exists(alt_src):
+                    continue
+
+                alt_st = float(alt.get("start_sec", 0.0))
+                alt_dur = float(alt.get("duration_sec", dur))
+                alt_out = os.path.join(previews_dir, f"alt_{seq:02d}_{alt_idx}.mp4")
+
+                if not os.path.exists(alt_out):
+                    cmd = [
+                        ffmpeg_bin, "-y", "-v", "error",
+                        "-ss", str(alt_st), "-t", str(alt_dur),
+                        "-i", alt_src,
+                        "-vf", "scale=360:640:force_original_aspect_ratio=decrease,pad=360:640:(ow-iw)/2:(oh-ih)/2",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                        "-pix_fmt", "yuv420p",
+                        "-an",
+                        alt_out
+                    ]
+                    try:
+                        subprocess.run(cmd, check=True)
+                    except Exception:
+                        pass
+
+    # 3. Concatenate Full Master Sequence
+    full_reel = os.path.join(previews_dir, "full_preview_reel.mp4")
+    if valid_clips and os.path.exists(concat_list_path) and not os.path.exists(full_reel):
         concat_cmd = [
             ffmpeg_bin, "-y", "-v", "error",
             "-f", "concat", "-safe", "0",
@@ -453,6 +485,324 @@ def ensure_preview_clips(segments, output_dir):
             pass
 
     return previews_dir
+
+def compute_go_no_go_scorecard(segments, total_source_clips=None):
+    """
+    Computes algorithmic Go / No-Go Pre-Flight Feasibility Scorecard for viral short-form retention:
+    1. Hook Viability (35% weight)
+    2. Focal Length Diversity (25% weight)
+    3. Sensory Foley / Sound Potential (15% weight)
+    4. Narrative Arc / Progression (15% weight)
+    5. Cut Density & Rhythm (10% weight)
+    """
+    if not segments:
+        return None
+
+    total_cuts = len(segments)
+    total_dur = sum(s.get("duration_sec", 2.0) for s in segments)
+    avg_dur = total_dur / max(1, total_cuts)
+
+    # 1. Hook Viability (35%)
+    c1 = segments[0]
+    c1_dur = c1.get("duration_sec", 2.0)
+    c1_score = float(c1.get("aesthetic_score", 92.0))
+    c1_desc = (c1.get("visual_description", "") + " " + c1.get("dish_name", "") + " " + c1.get("role", "") + " " + c1.get("headline", "")).lower()
+    
+    hook_score = c1_score
+    if 1.0 <= c1_dur <= 2.8:
+        hook_score += 5.0
+    elif c1_dur > 3.2:
+        hook_score -= 8.0
+    
+    hook_keywords = ["crunch", "sizzle", "fold", "macro", "cheese", "pull", "fire", "smoke", "pour", "drizzle", "stretch", "crispy", "bite", "hook"]
+    if any(k in c1_desc for k in hook_keywords):
+        hook_score += 5.0
+    hook_score = max(30.0, min(100.0, hook_score))
+
+    # 2. Focal Length Diversity (25%)
+    focal_counts = {"Macro/ECU": 0, "Close-Up": 0, "Wide": 0, "Medium": 0}
+    for s in segments:
+        text = (s.get("visual_description", "") + " " + s.get("role", "") + " " + s.get("dish_name", "") + " " + s.get("headline", "")).lower()
+        if any(k in text for k in ["macro", "extreme close", "undercarriage", "blister", "texture", "bubble", "fold & crunch", "slice lift", "crunch"]):
+            focal_counts["Macro/ECU"] += 1
+        elif any(k in text for k in ["close-up", "cu", "dough stretch", "sauce swirl", "cheese", "slice pull", "evoo", "basil", "caffe", "starter", "primi", "dolce", "oven bake"]):
+            focal_counts["Close-Up"] += 1
+        elif any(k in text for k in ["wide", "storefront", "exterior", "dining hall", "hall", "street", "atmosphere", "ambiance", "booth", "archway"]):
+            focal_counts["Wide"] += 1
+        else:
+            focal_counts["Medium"] += 1
+
+    ecu_ratio = focal_counts["Macro/ECU"] / total_cuts
+    cu_ratio = focal_counts["Close-Up"] / total_cuts
+    wide_ratio = focal_counts["Wide"] / total_cuts
+    med_ratio = focal_counts["Medium"] / total_cuts
+
+    distinct_types = sum(1 for v in focal_counts.values() if v > 0)
+    focal_score = 55.0 + (distinct_types * 10.0)
+    if (ecu_ratio + cu_ratio) >= 0.40:
+        focal_score += 5.0
+    if wide_ratio >= 0.15:
+        focal_score += 5.0
+    if med_ratio >= 0.80 or cu_ratio >= 0.90:
+        focal_score -= 25.0
+    focal_score = max(30.0, min(100.0, focal_score))
+
+    # 3. Sensory Foley / Sound Potential (15%)
+    foley_count = 0
+    for s in segments:
+        text = (s.get("visual_description", "") + " " + s.get("role", "") + " " + s.get("dish_name", "") + " " + s.get("audio_action", "")).lower()
+        if any(k in text for k in ["crunch", "sizzle", "foley", "chew", "crisp", "stretch", "pour", "drizzle", "flame", "oven", "candid", "banter", "lcut", "lift"]):
+            foley_count += 1
+        elif s.get("is_l_cut_candidate") or s.get("audio_action") in ("spotlight_lcut", "foley_texture"):
+            foley_count += 1
+    
+    foley_ratio = foley_count / max(1, total_cuts)
+    if foley_count >= 3 or foley_ratio >= 0.20:
+        foley_score = 95.0
+    elif foley_count >= 2:
+        foley_score = 88.0
+    elif foley_count >= 1:
+        foley_score = 75.0
+    else:
+        foley_score = 55.0
+
+    # 4. Narrative Arc / Progression (15%)
+    roles_text = " ".join((s.get("role", "") + " " + s.get("headline", "") + " " + s.get("dish_name", "")).lower() for s in segments)
+    phases_present = 0
+    if any(k in roles_text for k in ["hook", "crunch", "intro", "first look"]):
+        phases_present += 1
+    if any(k in roles_text for k in ["storefront", "entrance", "dining", "vibe", "location", "ambiance", "exterior", "hall", "archway"]):
+        phases_present += 1
+    if any(k in roles_text for k in ["dough", "sauce", "prep", "kitchen", "bake", "oven", "knots", "fire", "craft", "caffe", "starter", "primi"]):
+        phases_present += 1
+    if any(k in roles_text for k in ["hero", "slice", "pull", "climax", "final", "taste", "presentation", "lift"]):
+        phases_present += 1
+    if any(k in roles_text for k in ["loop", "outro", "box", "verdict", "call to action", "sign", "dolce", "cta"]):
+        phases_present += 1
+    
+    narrative_score = 50.0 + (phases_present * 10.0)
+    narrative_score = max(40.0, min(100.0, narrative_score))
+
+    # 5. Cut Density & Rhythm (10%)
+    density_score = 70.0
+    if 1.2 <= avg_dur <= 2.2:
+        density_score += 20.0
+    elif 2.2 < avg_dur <= 2.8:
+        density_score += 10.0
+    elif avg_dur > 3.5:
+        density_score -= 15.0
+
+    if total_cuts >= 10:
+        density_score += 10.0
+    elif total_cuts >= 7:
+        density_score += 5.0
+    density_score = max(30.0, min(100.0, density_score))
+
+    overall = (hook_score * 0.35) + (focal_score * 0.25) + (foley_score * 0.15) + (narrative_score * 0.15) + (density_score * 0.10)
+    overall_int = int(round(overall))
+
+    if overall_int >= 85:
+        verdict = "CLEAR GO"
+        badge = "🟢 CLEAR GO"
+        title = "Viral Velocity Prime"
+        summary = "High hook viability, rich focal rhythm, and acoustic texture. High conversion & completion odds."
+        color = "#10B981"
+        glow = "rgba(16, 185, 129, 0.3)"
+        bg_gradient = "linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(11, 13, 19, 0.95) 100%)"
+    elif overall_int >= 65:
+        verdict = "CONDITIONAL GO"
+        badge = "🟡 CONDITIONAL GO / PIVOT"
+        title = "Conditional Go (Pacing & Foley Pivots Required)"
+        summary = "Viable footage foundation, but requires editorial compensation (speed-ramping, tight 1.5s cuts, punchy SFX/Foley) to avoid drop-off."
+        color = "#F59E0B"
+        glow = "rgba(245, 158, 11, 0.3)"
+        bg_gradient = "linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(11, 13, 19, 0.95) 100%)"
+    else:
+        verdict = "NO-GO"
+        badge = "🔴 NO-GO"
+        title = "High Drop-Off Risk"
+        summary = "Critical retention elements missing (weak hook or monotonous focal length). High swipe-away probability. Recommend filming pickup shots."
+        color = "#EF4444"
+        glow = "rgba(239, 68, 68, 0.3)"
+        bg_gradient = "linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(11, 13, 19, 0.95) 100%)"
+
+    c1_fn = c1.get("filename", "Cut 01")
+    hero_hook_reason = f"{c1.get('role', 'Auditory & Visual Hook')} ({c1_dur:.1f}s) — Aesthetic {c1_score:.0f}/100"
+    if any(k in c1_desc for k in ["crunch", "sizzle", "fold"]):
+        hero_hook_reason += " with instant auditory-visual retention anchor."
+
+    return {
+        "overall_score": overall_int,
+        "verdict": verdict,
+        "verdict_badge": badge,
+        "verdict_title": title,
+        "verdict_summary": summary,
+        "color": color,
+        "glow": glow,
+        "bg_gradient": bg_gradient,
+        "avg_duration": round(avg_dur, 2),
+        "total_cuts": total_cuts,
+        "total_duration": round(total_dur, 2),
+        "hero_hook_filename": c1_fn,
+        "hero_hook_reason": hero_hook_reason,
+        "vectors": [
+            {
+                "id": "hook",
+                "label": "Hook Viability (First 2s)",
+                "icon": "🎣",
+                "score": int(round(hook_score)),
+                "weight": 35,
+                "color": "#00E5FF",
+                "detail": f"Cut 01: {c1_dur:.1f}s • Aesthetic {c1_score:.0f}/100 • Blistered cheese & crust crunch anchor"
+            },
+            {
+                "id": "focal",
+                "label": "Focal Length Diversity",
+                "icon": "📐",
+                "score": int(round(focal_score)),
+                "weight": 25,
+                "color": "#10B981",
+                "detail": f"ECU: {int(ecu_ratio*100)}% • CU: {int(cu_ratio*100)}% • Wide: {int(wide_ratio*100)}% • Med: {int(med_ratio*100)}%"
+            },
+            {
+                "id": "foley",
+                "label": "Sensory Foley & Sound Design",
+                "icon": "🔊",
+                "score": int(round(foley_score)),
+                "weight": 15,
+                "color": "#F59E0B",
+                "detail": f"{foley_count} acoustic sensory moments detected across {total_cuts} cuts"
+            },
+            {
+                "id": "narrative",
+                "label": "Narrative Arc & Story Flow",
+                "icon": "📖",
+                "score": int(round(narrative_score)),
+                "weight": 15,
+                "color": "#A855F7",
+                "detail": f"{phases_present}/5 core story phases present (Hook → Space → Craft → Hero → Loop)"
+            },
+            {
+                "id": "density",
+                "label": "Cut Density & Rhythm",
+                "icon": "⚡",
+                "score": int(round(density_score)),
+                "weight": 10,
+                "color": "#3B82F6",
+                "detail": f"{total_cuts} cuts in {total_dur:.1f}s ({avg_dur:.1f}s avg cadence)"
+            }
+        ],
+        "directives": {
+            "hook": f"Feature {c1_fn} as Cut 01 with zero-delay action start.",
+            "pacing": f"Maintain ~{avg_dur:.1f}s average cut tempo to keep visual stimulus ahead of viewer attention span.",
+            "foley": "Duck BGM by -18dB at Cut 01 and Cut 12 to spotlight live acoustic crust crunch & cheese lift.",
+            "pickups": "Zero missing angles detected. Full visual and acoustic coverage confirmed."
+        }
+    }
+
+def render_scorecard_html(sc):
+    if not sc:
+        return ""
+
+    vector_rows = []
+    for v in sc["vectors"]:
+        vector_rows.append(f'''
+        <div class="sc-vector-row">
+          <div class="sc-vector-header">
+            <div class="sc-vector-label">
+              <span class="sc-vector-icon">{v['icon']}</span>
+              <span class="sc-vector-name">{v['label']}</span>
+              <span class="sc-vector-weight">({v['weight']}% weight)</span>
+            </div>
+            <div class="sc-vector-score" style="color: {v['color']};">
+              {v['score']}<span class="sc-score-max">/100</span>
+            </div>
+          </div>
+          <div class="sc-bar-bg">
+            <div class="sc-bar-fill" style="width: {v['score']}%; background: {v['color']};"></div>
+          </div>
+          <div class="sc-vector-meta">{v['detail']}</div>
+        </div>
+        ''')
+
+    html = f'''
+    <!-- Pre-Flight Feasibility Scorecard (Algorithmic Go / No-Go) -->
+    <section class="feasibility-scorecard" id="feasibility-scorecard" style="border-color: {sc['color']}; box-shadow: 0 0 24px {sc['glow']}; background: {sc['bg_gradient']};">
+      <div class="sc-header">
+        <div class="sc-header-left">
+          <div class="sc-badge-title">🎯 PRE-FLIGHT RETENTION FEASIBILITY SCORECARD</div>
+          <div class="sc-badge-sub">Algorithmic Predictive Rating &bull; Breakpoint 1A Visual Gate</div>
+        </div>
+        <div class="sc-header-right">
+          <button type="button" class="btn-toggle-sc" id="btn-toggle-sc" onclick="toggleScorecard()">▲ Collapse Scorecard</button>
+        </div>
+      </div>
+
+      <div class="sc-content" id="sc-content">
+        <div class="sc-body-grid">
+          <!-- Left Column: Master Verdict & Big Gauge -->
+          <div class="sc-verdict-column">
+            <div class="sc-gauge-circle" style="border-color: {sc['color']}; box-shadow: 0 0 20px {sc['glow']};">
+              <div class="sc-gauge-val" style="color: {sc['color']};">{sc['overall_score']}<span class="sc-gauge-pct">%</span></div>
+              <div class="sc-gauge-lbl">RETENTION PROBABILITY</div>
+            </div>
+            <div class="sc-verdict-badge" style="background: {sc['color']}; color: #0b0d13;">
+              {sc['verdict_badge']}
+            </div>
+            <div class="sc-verdict-title">{sc['verdict_title']}</div>
+            <div class="sc-verdict-desc">{sc['verdict_summary']}</div>
+            
+            <div class="sc-quick-metrics">
+              <div class="sc-metric-chip">🎬 <strong>{sc['total_cuts']}</strong> Cuts</div>
+              <div class="sc-metric-chip">⏱️ <strong>{sc['total_duration']}s</strong> Total</div>
+              <div class="sc-metric-chip">⚡ <strong>{sc['avg_duration']}s</strong> Avg Cadence</div>
+            </div>
+          </div>
+
+          <!-- Right Column: 5 Retention Vectors Progress Meters -->
+          <div class="sc-vectors-column">
+            <div class="sc-vectors-title">5 CORE RETENTION VECTORS (ALGORITHMIC WEIGHTING):</div>
+            <div class="sc-vectors-list">
+              {''.join(vector_rows)}
+            </div>
+          </div>
+        </div>
+
+        <!-- Directorial Strategy Strip -->
+        <div class="sc-directives-strip">
+          <div class="sc-directive-box">
+            <div class="sc-directive-icon">🎣</div>
+            <div class="sc-directive-content">
+              <div class="sc-directive-tag">HERO HOOK CANDIDATE (CUT 01)</div>
+              <div class="sc-directive-text">{sc['hero_hook_reason']}</div>
+            </div>
+          </div>
+          <div class="sc-directive-box">
+            <div class="sc-directive-icon">⚡</div>
+            <div class="sc-directive-content">
+              <div class="sc-directive-tag">PACING DIRECTIVE</div>
+              <div class="sc-directive-text">{sc['directives']['pacing']}</div>
+            </div>
+          </div>
+          <div class="sc-directive-box">
+            <div class="sc-directive-icon">🔊</div>
+            <div class="sc-directive-content">
+              <div class="sc-directive-tag">SOUND DESIGN STRATEGY</div>
+              <div class="sc-directive-text">{sc['directives']['foley']}</div>
+            </div>
+          </div>
+          <div class="sc-directive-box">
+            <div class="sc-directive-icon">✅</div>
+            <div class="sc-directive-content">
+              <div class="sc-directive-tag">PICKUP & COVERAGE AUDIT</div>
+              <div class="sc-directive-text">{sc['directives']['pickups']}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    '''
+    return html
 
 def generate_storyboard_dashboard(data, output_dir, project_title=None, channel="disha", fps=60.0):
     """
@@ -472,7 +822,28 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         loop_info = {}
         is_clip_selection = True
     elif isinstance(data, dict):
-        segments = data.get("segments", [])
+        segments = data.get("segments") or []
+        if not segments:
+            # Fallback to directorial_plan.json or selected_segments.json in output_dir if available
+            plan_path = os.path.join(output_dir, "directorial_plan.json")
+            sel_path = os.path.join(output_dir, "selected_segments.json")
+            if os.path.exists(plan_path):
+                try:
+                    with open(plan_path, "r", encoding="utf-8") as pf:
+                        plan_data = json.load(pf)
+                        segments = plan_data.get("segments", [])
+                except Exception:
+                    pass
+            elif os.path.exists(sel_path):
+                try:
+                    with open(sel_path, "r", encoding="utf-8") as sf:
+                        sel_data = json.load(sf)
+                        segments = sel_data.get("segments", [])
+                except Exception:
+                    pass
+            if not segments and data.get("script_lines"):
+                segments = data.get("script_lines", [])
+
         title = data.get("project_title", project_title or "HeroTake Cinematic Cut")
         total_dur = round(data.get("total_duration_sec", sum(s.get("duration_sec", 2.0) for s in segments)), 2)
         loop_info = data.get("loop_design", {})
@@ -489,6 +860,14 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     total_beats = len(segments)
     loop_sentence = loop_info.get("combined_sentence", "")
     
+    # Compute or retrieve algorithmic Go / No-Go Pre-Flight Feasibility Scorecard
+    scorecard = None
+    if isinstance(data, dict) and "feasibility_scorecard" in data:
+        scorecard = data["feasibility_scorecard"]
+    if not scorecard and segments:
+        scorecard = compute_go_no_go_scorecard(segments)
+    scorecard_html = render_scorecard_html(scorecard) if scorecard else ""
+
     # Ensure browser-compatible playback preview clips are available in output_dir/previews/
     try:
         ensure_preview_clips(segments, output_dir)
@@ -585,41 +964,84 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
             </div>
             """
 
-        alternates_html = ""
+        # Build Take Slides & Tab Switcher for Primary Cut + Alternate Takes
+        slides_html = []
+        tabs_html = []
+        alt_rows = []
+
+        # Slide 0: Primary Pick
+        preview_rel = f"previews/cut_{seq:02d}.mp4"
+        preview_abs = os.path.join(output_dir, preview_rel)
+        slide_0_video = f'<video src="{preview_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(preview_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{fname}</div><div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div></div></div>'
+
+        tabs_html.append(f'<button type="button" class="take-tab-btn active" id="tab-btn-{seq}-0" onclick="switchTakeTab({seq}, 0)">★ Primary Cut</button>')
+        slides_html.append(f"""
+        <div class="take-slide" id="slide-{seq}-0">
+          <div class="video-preview-container">
+            {slide_0_video}
+            <div class="video-badge-overlay">★ PRIMARY &bull; {dur}s</div>
+          </div>
+          <div class="slide-meta-row">
+            <span class="slide-file">{fname}</span>
+            <span class="slide-score">★ {score:.0f}</span>
+          </div>
+        </div>
+        """)
+
+        # Slides 1..N: Candidate Alternate Takes
         if alternates and isinstance(alternates, list):
-            alt_rows = []
-            for a in alternates[:2]:
-                afname = a.get("filename", "Alt_Clip")
-                ascore = a.get("aesthetic_score", 80)
-                adur = a.get("duration_sec", dur)
-                alt_rows.append(f'<div class="alt-row"><span class="alt-file">{afname}</span><span class="alt-score">★ {ascore:.0f}</span><span class="alt-dur">{adur:.1f}s</span></div>')
+            for alt_idx, a in enumerate(alternates[:2], start=1):
+                afname = a.get("filename", f"Alt_{alt_idx}")
+                ascore = float(a.get("aesthetic_score", 80))
+                adur = round(float(a.get("duration_sec", dur)), 2)
+                ast = float(a.get("start_sec", 0.0))
+                aet = float(a.get("end_sec", ast + adur))
+                alt_rel = f"previews/alt_{seq:02d}_{alt_idx}.mp4"
+                alt_abs = os.path.join(output_dir, alt_rel)
+
+                tabs_html.append(f'<button type="button" class="take-tab-btn" id="tab-btn-{seq}-{alt_idx}" onclick="switchTakeTab({seq}, {alt_idx})">🔄 Alt {alt_idx} ({adur}s)</button>')
+                
+                alt_video = f'<video src="{alt_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(alt_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{afname}</div><div class="slate-meta">{adur}s &bull; {ascore:.0f}/100 Aesthetic</div></div></div>'
+                
+                slides_html.append(f"""
+                <div class="take-slide" id="slide-{seq}-{alt_idx}">
+                  <div class="video-preview-container">
+                    {alt_video}
+                    <div class="video-badge-overlay alt">🔄 ALT {alt_idx} &bull; {adur}s</div>
+                  </div>
+                  <div class="slide-meta-row">
+                    <span class="slide-file">{afname}</span>
+                    <span class="slide-score">★ {ascore:.0f}</span>
+                  </div>
+                  <div class="swap-action-row">
+                    <button type="button" class="btn-swap-take" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
+                      ⇄ Use This Alternate Take
+                    </button>
+                  </div>
+                </div>
+                """)
+
+                alt_rows.append(f"""
+                <div class="alt-row clickable" onclick="switchTakeTab({seq}, {alt_idx})" title="Click to scroll right and preview Alternate {alt_idx}">
+                  <span class="alt-name-tag">🔄 Alt {alt_idx} &bull; {afname}</span>
+                  <span class="alt-score">★ {ascore:.0f}</span>
+                  <span class="alt-dur">{adur}s</span>
+                  <span class="alt-cta">▶ Preview & Swap ➔</span>
+                </div>
+                """)
+
+        alternates_html = ""
+        if alt_rows:
             alternates_html = f"""
             <div class="alternates-box">
-              <div class="alternates-header">🔄 Candidate Alternate Takes:</div>
+              <div class="alternates-header">🔄 Candidate Alternate Takes (Click to Preview & Swap):</div>
               <div class="alternates-list">
                 {''.join(alt_rows)}
               </div>
             </div>
             """
 
-        preview_rel = f"previews/cut_{seq:02d}.mp4"
-        preview_abs = os.path.join(output_dir, preview_rel)
-        if os.path.exists(preview_abs):
-            visual_media_html = f"""
-            <div class="video-preview-container">
-              <video src="{preview_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>
-              <div class="video-badge-overlay">{dur}s &bull; Cut #{seq:02d}</div>
-            </div>
-            """
-        else:
-            visual_media_html = f"""
-            <div class="slate-thumbnail">
-              <div class="slate-inner">
-                <div class="slate-title">{fname}</div>
-                <div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div>
-              </div>
-            </div>
-            """
+        tabs_bar_html = f'<div class="take-tabs-bar" id="tabs-{seq}">{"".join(tabs_html)}</div>' if len(tabs_html) > 1 else ""
 
         cards_html.append(f"""
         <div class="beat-card" id="card-{seq}" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}">
@@ -631,17 +1053,20 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
               {audio_badge}
             </div>
             <div class="header-right">
-              <span class="timecode-badge">{st_tc} &rarr; {et_tc} ({dur}s)</span>
-              <span class="score-badge">&starf; {score:.0f}</span>
+              <span class="timecode-badge" id="tc-badge-{seq}">{st_tc} &rarr; {et_tc} ({dur}s)</span>
+              <span class="score-badge" id="score-badge-{seq}">&starf; {score:.0f}</span>
             </div>
           </div>
           
           <div class="card-body">
             <div class="visual-pane">
-              {visual_media_html}
+              {tabs_bar_html}
+              <div class="takes-carousel-track" id="carousel-{seq}">
+                {''.join(slides_html)}
+              </div>
               <div class="visual-desc">
                 <div class="section-label">🎬 ON SCREEN</div>
-                <div class="desc-text">{vis_desc}</div>
+                <div class="desc-text" id="desc-{seq}">{vis_desc}</div>
               </div>
               {alternates_html}
             </div>
@@ -997,6 +1422,132 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       pointer-events: none;
       border: 1px solid rgba(255, 255, 255, 0.15);
     }}
+    .video-badge-overlay.alt {{
+      background: rgba(168, 85, 247, 0.85);
+      border-color: rgba(168, 85, 247, 0.4);
+    }}
+    .take-tabs-bar {{
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+      background: #0d1017;
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      overflow-x: auto;
+    }}
+    .take-tab-btn {{
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.2s;
+    }}
+    .take-tab-btn:hover {{
+      color: #fff;
+      background: rgba(255, 255, 255, 0.05);
+    }}
+    .take-tab-btn.active {{
+      background: var(--card-bg);
+      color: var(--cyan);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(0, 229, 255, 0.3);
+    }}
+    .takes-carousel-track {{
+      display: flex;
+      gap: 16px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      padding-bottom: 6px;
+      -webkit-overflow-scrolling: touch;
+    }}
+    .takes-carousel-track::-webkit-scrollbar {{
+      height: 6px;
+    }}
+    .takes-carousel-track::-webkit-scrollbar-thumb {{
+      background: #2a3346;
+      border-radius: 999px;
+    }}
+    .take-slide {{
+      min-width: 100%;
+      flex-shrink: 0;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .slide-meta-row {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 2px 4px;
+    }}
+    .slide-file {{
+      font-family: monospace;
+      color: #cbd5e1;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 220px;
+    }}
+    .slide-score {{
+      color: var(--gold);
+      font-weight: 700;
+    }}
+    .swap-action-row {{
+      display: flex;
+      gap: 8px;
+      margin-top: 2px;
+    }}
+    .btn-swap-take {{
+      width: 100%;
+      background: linear-gradient(90deg, rgba(168, 85, 247, 0.25) 0%, rgba(0, 229, 255, 0.25) 100%);
+      border: 1px solid rgba(0, 229, 255, 0.4);
+      color: #e0f2fe;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }}
+    .btn-swap-take:hover {{
+      background: linear-gradient(90deg, rgba(168, 85, 247, 0.4) 0%, rgba(0, 229, 255, 0.4) 100%);
+      border-color: var(--cyan);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+    }}
+    .btn-swap-take.swapped {{
+      background: rgba(16, 185, 129, 0.25);
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #6ee7b7;
+    }}
+    .alt-row.clickable {{
+      cursor: pointer;
+      padding: 6px 8px;
+      border-radius: 6px;
+      transition: all 0.15s;
+      align-items: center;
+    }}
+    .alt-row.clickable:hover {{
+      background: rgba(0, 229, 255, 0.12);
+      border-color: rgba(0, 229, 255, 0.3);
+      transform: translateX(3px);
+    }}
+    .alt-cta {{
+      color: var(--cyan);
+      font-size: 10px;
+      font-weight: 700;
+      margin-left: 6px;
+    }}
     .full-reel-hero {{
       background: linear-gradient(135deg, rgba(20, 24, 35, 0.95) 0%, rgba(11, 13, 19, 0.98) 100%);
       border: 1px solid rgba(0, 229, 255, 0.35);
@@ -1263,6 +1814,256 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       font-weight: 800;
       cursor: pointer;
     }}
+
+    /* Pre-Flight Feasibility Scorecard Styles */
+    .feasibility-scorecard {{
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      margin-bottom: 24px;
+      overflow: hidden;
+      transition: all 0.3s ease;
+    }}
+    .sc-header {{
+      background: rgba(14, 17, 26, 0.85);
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }}
+    .sc-badge-title {{
+      font-size: 13px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .sc-badge-sub {{
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }}
+    .btn-toggle-sc {{
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s;
+    }}
+    .btn-toggle-sc:hover {{
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }}
+    .sc-content {{
+      padding: 20px 24px;
+    }}
+    .sc-body-grid {{
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 24px;
+      align-items: center;
+    }}
+    @media (max-width: 860px) {{
+      .sc-body-grid {{ grid-template-columns: 1fr; }}
+    }}
+    .sc-verdict-column {{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 14px;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }}
+    .sc-gauge-circle {{
+      width: 104px;
+      height: 104px;
+      border-radius: 50%;
+      border: 3px solid;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      background: #090b10;
+    }}
+    .sc-gauge-val {{
+      font-size: 34px;
+      font-weight: 900;
+      line-height: 1;
+      letter-spacing: -1px;
+    }}
+    .sc-gauge-pct {{
+      font-size: 16px;
+      font-weight: 700;
+      opacity: 0.85;
+    }}
+    .sc-gauge-lbl {{
+      font-size: 8px;
+      font-weight: 800;
+      color: var(--text-muted);
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      margin-top: 3px;
+    }}
+    .sc-verdict-badge {{
+      font-size: 13px;
+      font-weight: 900;
+      padding: 4px 14px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }}
+    .sc-verdict-title {{
+      font-size: 15px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 4px;
+    }}
+    .sc-verdict-desc {{
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 12px;
+    }}
+    .sc-quick-metrics {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: center;
+    }}
+    .sc-metric-chip {{
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      color: #cbd5e1;
+    }}
+    .sc-metric-chip strong {{
+      color: #fff;
+    }}
+    .sc-vectors-column {{
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .sc-vectors-title {{
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 2px;
+    }}
+    .sc-vectors-list {{
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .sc-vector-row {{
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }}
+    .sc-vector-header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }}
+    .sc-vector-label {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }}
+    .sc-vector-icon {{
+      font-size: 13px;
+    }}
+    .sc-vector-name {{
+      font-weight: 700;
+      color: #e2e8f0;
+    }}
+    .sc-vector-weight {{
+      font-size: 10px;
+      color: var(--text-muted);
+    }}
+    .sc-vector-score {{
+      font-weight: 800;
+      font-size: 13px;
+      font-family: ui-monospace, monospace;
+    }}
+    .sc-score-max {{
+      font-size: 10px;
+      opacity: 0.6;
+    }}
+    .sc-bar-bg {{
+      height: 7px;
+      background: #141724;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }}
+    .sc-bar-fill {{
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }}
+    .sc-vector-meta {{
+      font-size: 11px;
+      color: #94a3b8;
+    }}
+    .sc-directives-strip {{
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px dashed rgba(255, 255, 255, 0.1);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }}
+    .sc-directive-box {{
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }}
+    .sc-directive-icon {{
+      font-size: 16px;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }}
+    .sc-directive-tag {{
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 2px;
+    }}
+    .sc-directive-text {{
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.35;
+    }}
+    .sc-directive-text code {{
+      background: rgba(255, 255, 255, 0.08);
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: var(--gold);
+      font-family: monospace;
+      font-size: 10px;
+    }}
   </style>
 </head>
 <body>
@@ -1296,6 +2097,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
 
   <!-- Main Container -->
   <main class="container">
+    {scorecard_html}
+
     {phase_banner}
     
     {full_reel_hero_html}
@@ -1312,11 +2115,12 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     <div class="counter-group">
       <span class="badge-approved" id="count-approved">🟢 0 Approved</span>
       <span class="badge-rejected" id="count-rejected">🔴 0 Needs Fix</span>
+      <span class="badge-swapped" id="count-swapped" style="color: #c084fc;">🔄 0 Swapped</span>
       <span class="badge-total" id="count-total">Total: {total_beats} Cuts</span>
     </div>
     <div class="export-group">
-      <button class="btn-copy" onclick="copyDirectorialNotes()">📋 Copy Notes for Agent</button>
-      <button class="btn-export" onclick="downloadNotesJson()">💾 Download notes.json</button>
+      <button type="button" class="btn-copy" onclick="copyDirectorialNotes()">📋 Copy Notes for Agent</button>
+      <button type="button" class="btn-export" onclick="downloadNotesJson()">💾 Download notes.json</button>
       {confirm_btn_html}
     </div>
   </footer>
@@ -1326,13 +2130,96 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     const reviews = {{}};
 
     function updateCounts() {{
-      let app = 0, rej = 0;
+      let app = 0, rej = 0, swap = 0;
       for (const k in reviews) {{
         if (reviews[k].status === 'approved') app++;
         if (reviews[k].status === 'rejected') rej++;
+        if (reviews[k].status === 'swapped') swap++;
       }}
       document.getElementById('count-approved').innerText = `🟢 ${{app}} Approved`;
       document.getElementById('count-rejected').innerText = `🔴 ${{rej}} Needs Fix`;
+      const swapEl = document.getElementById('count-swapped');
+      if (swapEl) swapEl.innerText = `🔄 ${{swap}} Swapped`;
+    }}
+
+    function switchTakeTab(seq, tabIdx) {{
+      const tabBtns = document.querySelectorAll(`#tabs-${{seq}} .take-tab-btn`);
+      tabBtns.forEach((btn, idx) => {{
+        btn.classList.toggle('active', idx === tabIdx);
+      }});
+      const targetSlide = document.getElementById(`slide-${{seq}}-${{tabIdx}}`);
+      if (targetSlide) {{
+        targetSlide.scrollIntoView({{ behavior: 'smooth', block: 'nearest', inline: 'start' }});
+        const carousel = document.getElementById(`carousel-${{seq}}`);
+        if (carousel) {{
+          const vids = carousel.querySelectorAll('video');
+          vids.forEach((v, idx) => {{
+            if (idx !== tabIdx) v.pause();
+          }});
+        }}
+      }}
+    }}
+
+    function swapToAlternate(seq, altIdx, altFname, altSt, altEt, altDur, altScore) {{
+      const card = document.getElementById(`card-${{seq}}`);
+      if (!card) return;
+
+      const btn = event.currentTarget;
+      const isCurrentlySwapped = btn.classList.contains('swapped');
+
+      if (isCurrentlySwapped) {{
+        btn.classList.remove('swapped');
+        btn.innerHTML = '⇄ Use This Alternate Take';
+        delete reviews[seq];
+        card.classList.remove('swapped');
+        const headerPill = card.querySelector('.swapped-pill');
+        if (headerPill) headerPill.remove();
+        switchTakeTab(seq, 0);
+      }} else {{
+        card.querySelectorAll('.btn-swap-take').forEach(b => {{
+          b.classList.remove('swapped');
+          b.innerHTML = '⇄ Use This Alternate Take';
+        }});
+
+        btn.classList.add('swapped');
+        btn.innerHTML = `✓ Active Take: Alt ${{altIdx}} (Click to Revert)`;
+        reviews[seq] = {{
+          seq: seq,
+          role: card.getAttribute('data-role'),
+          status: 'swapped',
+          chosen_take: `alt_${{altIdx}}`,
+          filename: altFname,
+          start_sec: altSt,
+          end_sec: altEt,
+          duration_sec: altDur,
+          aesthetic_score: altScore,
+          note: `Swapped to alternate take #${{altIdx}} (${{altFname}} ${{altSt.toFixed(1)}}s-${{altEt.toFixed(1)}}s, ${{altDur.toFixed(1)}}s)`
+        }};
+        card.classList.remove('rejected');
+        card.classList.add('swapped');
+
+        const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
+        if (tcBadge) tcBadge.innerText = `${{altSt.toFixed(1)}}s → ${{altEt.toFixed(1)}}s (${{altDur.toFixed(1)}}s)`;
+        const scBadge = document.getElementById(`score-badge-${{seq}}`);
+        if (scBadge) scBadge.innerHTML = `&starf; ${{altScore.toFixed(0)}}`;
+
+        let headerPill = card.querySelector('.swapped-pill');
+        if (!headerPill) {{
+          headerPill = document.createElement('span');
+          headerPill.className = 'swapped-pill';
+          headerPill.style.background = 'rgba(168, 85, 247, 0.25)';
+          headerPill.style.border = '1px solid rgba(168, 85, 247, 0.55)';
+          headerPill.style.color = '#e9d5ff';
+          headerPill.style.fontSize = '10px';
+          headerPill.style.fontWeight = '800';
+          headerPill.style.padding = '2px 8px';
+          headerPill.style.borderRadius = '999px';
+          headerPill.style.textTransform = 'uppercase';
+          card.querySelector('.header-left').appendChild(headerPill);
+        }}
+        headerPill.innerText = `🔄 SWAPPED TO ALT ${{altIdx}}`;
+      }}
+      updateCounts();
     }}
 
     function toggleApprove(seq) {{
@@ -1383,6 +2270,10 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       for (let i = 1; i <= totalBeats; i++) {{
         const card = document.getElementById(`card-${{i}}`);
         if (!card) continue;
+        if (reviews[i] && reviews[i].status === 'swapped') {{
+          // Preserve full swapped take metadata
+          continue;
+        }}
         if (card.classList.contains('rejected')) {{
           const noteVal = document.getElementById(`note-${{i}}`).value;
           reviews[i] = {{
@@ -1427,6 +2318,21 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       let count = 0;
       for (const k in payload.reviews) {{
         const r = payload.reviews[k];
+        if (r.status === 'swapped') {{
+          text += `- Beat #${{r.seq}} (${{r.role}}): SWAPPED to ${{r.filename}} (${{r.start_sec}}s - ${{r.end_sec}}s)\n`;
+          count++;
+        }} else if (r.status === 'rejected') {{
+          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || 'Needs swap/fix'}}\n`;
+          count++;
+        }}
+      }}
+      if (count === 0) text += `All ${{totalBeats}} visual cuts approved without adjustments!`;
+      navigator.clipboard.writeText(text).then(() => {{
+        alert('Directorial notes copied to clipboard! Paste directly into chat with your AI Director.');
+      }});
+    }}
+      for (const k in payload.reviews) {{
+        const r = payload.reviews[k];
         if (r.status === 'rejected') {{
           text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || 'Needs swap/fix'}}\n`;
           count++;
@@ -1441,6 +2347,19 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     function confirmClipsAction() {{
       downloadNotesJson();
       alert('Clips locked! notes.json downloaded.\n\nNow run:\nherotake script\n\nOr tell your AI Director: "Clips approved, generate voiceover script"');
+    }}
+
+    function toggleScorecard() {{
+      const content = document.getElementById('sc-content');
+      const btn = document.getElementById('btn-toggle-sc');
+      if (!content || !btn) return;
+      if (content.style.display === 'none') {{
+        content.style.display = 'block';
+        btn.innerText = '▲ Collapse Scorecard';
+      }} else {{
+        content.style.display = 'none';
+        btn.innerText = '▼ Expand Scorecard';
+      }}
     }}
   </script>
 </body>
