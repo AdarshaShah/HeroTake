@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 import math
 
@@ -964,31 +964,16 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
             </div>
             """
 
-        # Build Take Slides & Tab Switcher for Primary Cut + Alternate Takes
-        slides_html = []
-        tabs_html = []
-        alt_rows = []
+        # Build Full-Card Carousel for Primary Cut + Alternate Takes
+        beat_slides_html = []
+        tabs_html = [f'<button type="button" class="take-tab-btn active" id="tab-btn-{seq}-0" onclick="switchTakeCard({seq}, 0)">★ Primary Cut ({dur}s)</button>']
+        alt_chips_html = []
 
-        # Slide 0: Primary Pick
         preview_rel = f"previews/cut_{seq:02d}.mp4"
         preview_abs = os.path.join(output_dir, preview_rel)
         slide_0_video = f'<video src="{preview_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(preview_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{fname}</div><div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div></div></div>'
 
-        tabs_html.append(f'<button type="button" class="take-tab-btn active" id="tab-btn-{seq}-0" onclick="switchTakeTab({seq}, 0)">★ Primary Cut</button>')
-        slides_html.append(f"""
-        <div class="take-slide" id="slide-{seq}-0">
-          <div class="video-preview-container">
-            {slide_0_video}
-            <div class="video-badge-overlay">★ PRIMARY &bull; {dur}s</div>
-          </div>
-          <div class="slide-meta-row">
-            <span class="slide-file">{fname}</span>
-            <span class="slide-score">★ {score:.0f}</span>
-          </div>
-        </div>
-        """)
-
-        # Slides 1..N: Candidate Alternate Takes
+        # Build Full Cards for Alternate Takes
         if alternates and isinstance(alternates, list):
             for alt_idx, a in enumerate(alternates[:2], start=1):
                 afname = a.get("filename", f"Alt_{alt_idx}")
@@ -998,53 +983,102 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
                 aet = float(a.get("end_sec", ast + adur))
                 alt_rel = f"previews/alt_{seq:02d}_{alt_idx}.mp4"
                 alt_abs = os.path.join(output_dir, alt_rel)
+                alt_st_tc = sec_to_smpte_timecode(ast, fps)
+                alt_et_tc = sec_to_smpte_timecode(aet, fps)
 
-                tabs_html.append(f'<button type="button" class="take-tab-btn" id="tab-btn-{seq}-{alt_idx}" onclick="switchTakeTab({seq}, {alt_idx})">🔄 Alt {alt_idx} ({adur}s)</button>')
-                
-                alt_video = f'<video src="{alt_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(alt_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{afname}</div><div class="slate-meta">{adur}s &bull; {ascore:.0f}/100 Aesthetic</div></div></div>'
-                
-                slides_html.append(f"""
-                <div class="take-slide" id="slide-{seq}-{alt_idx}">
-                  <div class="video-preview-container">
-                    {alt_video}
-                    <div class="video-badge-overlay alt">🔄 ALT {alt_idx} &bull; {adur}s</div>
-                  </div>
-                  <div class="slide-meta-row">
-                    <span class="slide-file">{afname}</span>
-                    <span class="slide-score">★ {ascore:.0f}</span>
-                  </div>
-                  <div class="swap-action-row">
-                    <button type="button" class="btn-swap-take" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
-                      ⇄ Use This Alternate Take
-                    </button>
-                  </div>
-                </div>
-                """)
+                tabs_html.append(f'<button type="button" class="take-tab-btn" id="tab-btn-{seq}-{alt_idx}" onclick="switchTakeCard({seq}, {alt_idx})">🔄 Alt {alt_idx} ({adur}s)</button>')
 
-                alt_rows.append(f"""
-                <div class="alt-row clickable" onclick="switchTakeTab({seq}, {alt_idx})" title="Click to scroll right and preview Alternate {alt_idx}">
-                  <span class="alt-name-tag">🔄 Alt {alt_idx} &bull; {afname}</span>
+                alt_chips_html.append(f"""
+                <div class="alt-row clickable" onclick="switchTakeCard({seq}, {alt_idx})" title="Click to scroll right to Alternate {alt_idx}'s card">
+                  <span class="alt-name-tag">🔄 Alternate #{alt_idx} &bull; {afname}</span>
                   <span class="alt-score">★ {ascore:.0f}</span>
                   <span class="alt-dur">{adur}s</span>
-                  <span class="alt-cta">▶ Preview & Swap ➔</span>
+                  <span class="alt-cta">👉 Scroll Right to Card ➔</span>
                 </div>
                 """)
 
-        alternates_html = ""
-        if alt_rows:
-            alternates_html = f"""
+                alt_video = f'<video src="{alt_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(alt_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{afname}</div><div class="slate-meta">{adur}s &bull; {ascore:.0f}/100 Aesthetic</div></div></div>'
+
+                # Full Slide Card for Alternate
+                beat_slides_html.append(f"""
+                <div class="beat-card-slide is-alt" id="beat-card-{seq}-{alt_idx}" data-seq="{seq}" data-alt-idx="{alt_idx}" data-file="{afname}">
+                  <div class="card-header alt-header">
+                    <div class="header-left">
+                      <span class="beat-pill border-purple-500/50 text-purple-400 bg-purple-950/30">B{seq:02d} &bull; ALT {alt_idx}</span>
+                      <span class="beat-role">{role} (Candidate Alternate #{alt_idx})</span>
+                      <span class="audio-badge mute">🔇 CAMERA MUTED</span>
+                    </div>
+                    <div class="header-right">
+                      <button type="button" class="btn-return-primary" onclick="switchTakeCard({seq}, 0)">← Return to Primary</button>
+                      <span class="timecode-badge">{alt_st_tc} &rarr; {alt_et_tc} ({adur}s)</span>
+                      <span class="score-badge">&starf; {ascore:.0f}</span>
+                    </div>
+                  </div>
+
+                  <div class="card-body">
+                    <div class="visual-pane">
+                      <div class="video-preview-container">
+                        {alt_video}
+                        <div class="video-badge-overlay alt">🔄 ALT {alt_idx} &bull; {adur}s</div>
+                      </div>
+                      <div class="slide-meta-row">
+                        <span class="slide-file">{afname}</span>
+                        <span class="slide-score">★ {ascore:.0f}/100 Aesthetic</span>
+                      </div>
+                    </div>
+
+                    <div class="script-pane alt-script-pane">
+                      <div class="section-label-row">
+                        <span class="section-label">🎬 ALTERNATE TAKE OVERVIEW</span>
+                        <span class="tone-pill status-pending">⚡ Candidate Option #{alt_idx}</span>
+                      </div>
+                      <div class="teleprompter-box script-pending">
+                        <div class="pending-inner">
+                          <span class="pending-icon">🔄</span>
+                          <div class="pending-content">
+                            <div class="pending-title">{afname} ({adur}s)</div>
+                            <div class="pending-sub">Aesthetic Score: {ascore:.0f} &bull; Window: {ast:.1f}s &rarr; {aet:.1f}s</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="swap-action-box" style="margin-top: 16px;">
+                        <button type="button" class="btn-swap-take-full" id="swap-btn-{seq}-{alt_idx}" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
+                          ⇄ Set Alternate {alt_idx} as Active Cut for Beat #{seq}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="card-controls">
+                    <div class="action-buttons">
+                      <button type="button" class="btn btn-swap-cta" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
+                        ⇄ Use This Take
+                      </button>
+                      <button type="button" class="btn btn-back-primary" onclick="switchTakeCard({seq}, 0)">
+                        ← Back to Primary Cut
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                """)
+
+        alternates_box_html = ""
+        if alt_chips_html:
+            alternates_box_html = f"""
             <div class="alternates-box">
-              <div class="alternates-header">🔄 Candidate Alternate Takes (Click to Preview & Swap):</div>
+              <div class="alternates-header">🔄 Candidate Alternate Takes (Click to scroll card):</div>
               <div class="alternates-list">
-                {''.join(alt_rows)}
+                {''.join(alt_chips_html)}
               </div>
             </div>
             """
 
-        tabs_bar_html = f'<div class="take-tabs-bar" id="tabs-{seq}">{"".join(tabs_html)}</div>' if len(tabs_html) > 1 else ""
+        compare_btn_html = f'<button type="button" class="btn btn-compare" onclick="switchTakeCard({seq}, 1)">🔄 Compare Alternate Takes (Scroll Right ➔)</button>' if alt_chips_html else ""
 
-        cards_html.append(f"""
-        <div class="beat-card" id="card-{seq}" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}">
+        # Primary Slide 0 Full Card
+        primary_slide_html = f"""
+        <div class="beat-card-slide" id="beat-card-{seq}-0" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}" data-score="{score:.0f}">
           <div class="card-header">
             <div class="header-left">
               <span class="beat-pill {badge_color}">B{seq:02d}</span>
@@ -1053,35 +1087,42 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
               {audio_badge}
             </div>
             <div class="header-right">
-              <span class="timecode-badge" id="tc-badge-{seq}">{st_tc} &rarr; {et_tc} ({dur}s)</span>
-              <span class="score-badge" id="score-badge-{seq}">&starf; {score:.0f}</span>
+              <span class="timecode-badge" id="tc-badge-{seq}" data-original-tc="{st_tc} &rarr; {et_tc} ({dur}s)">{st_tc} &rarr; {et_tc} ({dur}s)</span>
+              <span class="score-badge" id="score-badge-{seq}" data-original-score="&starf; {score:.0f}">&starf; {score:.0f}</span>
             </div>
           </div>
           
           <div class="card-body">
             <div class="visual-pane">
-              {tabs_bar_html}
-              <div class="takes-carousel-track" id="carousel-{seq}">
-                {''.join(slides_html)}
+              <div class="video-preview-container">
+                {slide_0_video}
+                <div class="video-badge-overlay">★ PRIMARY &bull; {dur}s</div>
               </div>
-              <div class="visual-desc">
+              <div class="slide-meta-row">
+                <span class="slide-file">{fname}</span>
+                <span class="slide-score">★ {score:.0f}/100 Aesthetic</span>
+              </div>
+            </div>
+            
+            <div class="script-pane">
+              {script_pane_html}
+              <div class="visual-desc" style="margin-top: 14px;">
                 <div class="section-label">🎬 ON SCREEN</div>
                 <div class="desc-text" id="desc-{seq}">{vis_desc}</div>
               </div>
-              {alternates_html}
+              {alternates_box_html}
             </div>
-            
-            {script_pane_html}
           </div>
           
           <div class="card-controls">
             <div class="action-buttons">
-              <button class="btn btn-approve" onclick="toggleApprove({seq})">
+              <button type="button" class="btn btn-approve" onclick="toggleApprove({seq})">
                 <span class="btn-icon">✓</span> {'Approve Clip' if is_clip_selection else 'Approve Beat'}
               </button>
-              <button class="btn btn-reject" onclick="toggleReject({seq})">
+              <button type="button" class="btn btn-reject" onclick="toggleReject({seq})">
                 <span class="btn-icon">✕</span> {'Request Alternate / Trim' if is_clip_selection else 'Request Script Fix'}
               </button>
+              {compare_btn_html}
             </div>
             <div class="feedback-drawer" id="drawer-{seq}" style="display: none;">
               <div class="feedback-header">Director Note for Cut #{seq}:</div>
@@ -1093,6 +1134,18 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
               </div>
               <textarea id="note-{seq}" class="feedback-input" placeholder="Type specific directorial critique (reason + fix)..."></textarea>
             </div>
+          </div>
+        </div>
+        """
+
+        all_slides = [primary_slide_html] + beat_slides_html
+        tabs_bar_html = f'<div class="take-tabs-bar" id="tabs-{seq}">{"".join(tabs_html)}</div>' if len(tabs_html) > 1 else ""
+
+        cards_html.append(f"""
+        <div class="beat-card-wrapper" id="beat-wrapper-{seq}">
+          {tabs_bar_html}
+          <div class="beat-carousel-track" id="carousel-{seq}">
+            {''.join(all_slides)}
           </div>
         </div>
         """)
@@ -1287,25 +1340,45 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .loop-banner-title {{ font-size: 13px; font-weight: 800; color: var(--cyan); text-transform: uppercase; margin-bottom: 4px; }}
     .loop-banner-text {{ font-size: 15px; color: #e2e8f0; font-weight: 600; font-style: italic; }}
     
-    .beat-card {{
+    .beat-card-wrapper {{
+      margin-bottom: 28px;
+      position: relative;
+    }}
+    .beat-card-slide {{
+      min-width: 100%;
+      max-width: 100%;
+      flex-shrink: 0;
+      scroll-snap-align: start;
       background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 14px;
-      margin-bottom: 20px;
       overflow: hidden;
-      transition: transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }}
-    .beat-card:hover {{
+    .beat-card-slide:hover {{
       border-color: #384259;
       box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     }}
-    .beat-card.approved {{
+    .beat-card-wrapper.approved .beat-card-slide {{
       border-color: rgba(16, 185, 129, 0.6);
       box-shadow: 0 0 16px rgba(16, 185, 129, 0.15);
     }}
-    .beat-card.rejected {{
+    .beat-card-wrapper.rejected .beat-card-slide {{
       border-color: rgba(239, 68, 68, 0.6);
       box-shadow: 0 0 16px rgba(239, 68, 68, 0.15);
+    }}
+    .beat-card-wrapper.swapped .beat-card-slide {{
+      border-color: rgba(168, 85, 247, 0.45);
+    }}
+    .beat-card-slide.is-alt {{
+      background: #111420;
+      border-color: rgba(168, 85, 247, 0.35);
+    }}
+    .beat-card-slide.swapped-active {{
+      border-color: rgba(16, 185, 129, 0.8) !important;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.25) !important;
     }}
     
     .card-header {{
@@ -1458,29 +1531,93 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
       border: 1px solid rgba(0, 229, 255, 0.3);
     }}
-    .takes-carousel-track {{
+    .beat-carousel-track {{
       display: flex;
-      gap: 16px;
+      gap: 20px;
       overflow-x: auto;
       scroll-snap-type: x mandatory;
       scroll-behavior: smooth;
-      padding-bottom: 6px;
+      padding-bottom: 8px;
       -webkit-overflow-scrolling: touch;
     }}
-    .takes-carousel-track::-webkit-scrollbar {{
-      height: 6px;
+    .beat-carousel-track::-webkit-scrollbar {{
+      height: 8px;
     }}
-    .takes-carousel-track::-webkit-scrollbar-thumb {{
-      background: #2a3346;
+    .beat-carousel-track::-webkit-scrollbar-track {{
+      background: #090c14;
       border-radius: 999px;
     }}
-    .take-slide {{
-      min-width: 100%;
-      flex-shrink: 0;
-      scroll-snap-align: start;
+    .beat-carousel-track::-webkit-scrollbar-thumb {{
+      background: #232b3e;
+      border-radius: 999px;
+    }}
+    .beat-carousel-track::-webkit-scrollbar-thumb:hover {{
+      background: #384563;
+    }}
+    .card-header.alt-header {{
+      background: linear-gradient(90deg, #1b1329 0%, #151824 100%);
+      border-bottom: 1px solid rgba(168, 85, 247, 0.25);
+    }}
+    .btn-return-primary, .btn-back-primary {{
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #e2e8f0;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }}
+    .btn-return-primary:hover, .btn-back-primary:hover {{
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      border-color: var(--cyan);
+    }}
+    .btn-swap-take-full {{
+      width: 100%;
+      background: linear-gradient(90deg, #9333ea 0%, #2563eb 100%);
+      border: 1px solid rgba(168, 85, 247, 0.6);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: 0 4px 14px rgba(147, 51, 234, 0.25);
       display: flex;
-      flex-direction: column;
-      gap: 6px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }}
+    .btn-swap-take-full:hover {{
+      background: linear-gradient(90deg, #a855f7 0%, #3b82f6 100%);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(147, 51, 234, 0.4);
+    }}
+    .btn-swap-take-full.swapped {{
+      background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+      border-color: rgba(16, 185, 129, 0.8);
+      color: #fff;
+    }}
+    .btn-swap-cta {{
+      background: linear-gradient(90deg, #9333ea 0%, #2563eb 100%);
+      color: #fff;
+      border: 1px solid rgba(168, 85, 247, 0.6);
+    }}
+    .btn-swap-cta.swapped {{
+      background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+    }}
+    .btn-compare {{
+      background: rgba(168, 85, 247, 0.12);
+      color: #c084fc;
+      border-color: rgba(168, 85, 247, 0.35);
+    }}
+    .btn-compare:hover {{
+      background: rgba(168, 85, 247, 0.25);
+      color: #e9d5ff;
+      border-color: #c084fc;
     }}
     .slide-meta-row {{
       display: flex;
@@ -1502,33 +1639,6 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .slide-score {{
       color: var(--gold);
       font-weight: 700;
-    }}
-    .swap-action-row {{
-      display: flex;
-      gap: 8px;
-      margin-top: 2px;
-    }}
-    .btn-swap-take {{
-      width: 100%;
-      background: linear-gradient(90deg, rgba(168, 85, 247, 0.25) 0%, rgba(0, 229, 255, 0.25) 100%);
-      border: 1px solid rgba(0, 229, 255, 0.4);
-      color: #e0f2fe;
-      padding: 7px 12px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s;
-    }}
-    .btn-swap-take:hover {{
-      background: linear-gradient(90deg, rgba(168, 85, 247, 0.4) 0%, rgba(0, 229, 255, 0.4) 100%);
-      border-color: var(--cyan);
-      box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
-    }}
-    .btn-swap-take.swapped {{
-      background: rgba(16, 185, 129, 0.25);
-      border-color: rgba(16, 185, 129, 0.6);
-      color: #6ee7b7;
     }}
     .alt-row.clickable {{
       cursor: pointer;
@@ -2142,50 +2252,75 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       if (swapEl) swapEl.innerText = `🔄 ${{swap}} Swapped`;
     }}
 
-    function switchTakeTab(seq, tabIdx) {{
+    function switchTakeCard(seq, cardIdx) {{
       const tabBtns = document.querySelectorAll(`#tabs-${{seq}} .take-tab-btn`);
       tabBtns.forEach((btn, idx) => {{
-        btn.classList.toggle('active', idx === tabIdx);
+        btn.classList.toggle('active', idx === cardIdx);
       }});
-      const targetSlide = document.getElementById(`slide-${{seq}}-${{tabIdx}}`);
+      const targetSlide = document.getElementById(`beat-card-${{seq}}-${{cardIdx}}`);
+      const carousel = document.getElementById(`carousel-${{seq}}`);
       if (targetSlide) {{
         targetSlide.scrollIntoView({{ behavior: 'smooth', block: 'nearest', inline: 'start' }});
-        const carousel = document.getElementById(`carousel-${{seq}}`);
         if (carousel) {{
           const vids = carousel.querySelectorAll('video');
           vids.forEach((v, idx) => {{
-            if (idx !== tabIdx) v.pause();
+            if (idx !== cardIdx) v.pause();
           }});
         }}
       }}
     }}
 
     function swapToAlternate(seq, altIdx, altFname, altSt, altEt, altDur, altScore) {{
-      const card = document.getElementById(`card-${{seq}}`);
-      if (!card) return;
+      const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      const altSlide = document.getElementById(`beat-card-${{seq}}-${{altIdx}}`);
+      if (!wrapper || !primarySlide) return;
 
-      const btn = event.currentTarget;
-      const isCurrentlySwapped = btn.classList.contains('swapped');
+      const isCurrentlySwapped = wrapper.classList.contains('swapped') && reviews[seq] && reviews[seq].chosen_take === `alt_${{altIdx}}`;
 
       if (isCurrentlySwapped) {{
-        btn.classList.remove('swapped');
-        btn.innerHTML = '⇄ Use This Alternate Take';
         delete reviews[seq];
-        card.classList.remove('swapped');
-        const headerPill = card.querySelector('.swapped-pill');
-        if (headerPill) headerPill.remove();
-        switchTakeTab(seq, 0);
-      }} else {{
-        card.querySelectorAll('.btn-swap-take').forEach(b => {{
+        wrapper.classList.remove('swapped');
+        primarySlide.classList.remove('swapped');
+        document.querySelectorAll(`#carousel-${{seq}} .beat-card-slide`).forEach(s => s.classList.remove('swapped-active'));
+        document.querySelectorAll(`#carousel-${{seq}} .btn-swap-take-full, #carousel-${{seq}} .btn-swap-cta`).forEach(b => {{
           b.classList.remove('swapped');
-          b.innerHTML = '⇄ Use This Alternate Take';
+          b.innerHTML = `⇄ Set Alternate ${{altIdx}} as Active Cut for Beat #${{seq}}`;
+        }});
+        const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
+        const scBadge = document.getElementById(`score-badge-${{seq}}`);
+        if (tcBadge && tcBadge.hasAttribute('data-original-tc')) {{
+          tcBadge.innerText = tcBadge.getAttribute('data-original-tc');
+        }}
+        if (scBadge && scBadge.hasAttribute('data-original-score')) {{
+          scBadge.innerHTML = scBadge.getAttribute('data-original-score');
+        }}
+        const headerPill = primarySlide.querySelector('.swapped-pill');
+        if (headerPill) headerPill.remove();
+        const tabAlt = document.getElementById(`tab-btn-${{seq}}-${{altIdx}}`);
+        if (tabAlt) tabAlt.innerText = `🔄 Alt ${{altIdx}} (${{altDur}}s)`;
+        switchTakeCard(seq, 0);
+      }} else {{
+        wrapper.classList.add('swapped');
+        wrapper.classList.remove('rejected');
+        primarySlide.classList.remove('rejected');
+        document.querySelectorAll(`#carousel-${{seq}} .beat-card-slide`).forEach(s => s.classList.remove('swapped-active'));
+        if (altSlide) altSlide.classList.add('swapped-active');
+
+        document.querySelectorAll(`#carousel-${{seq}} .btn-swap-take-full, #carousel-${{seq}} .btn-swap-cta`).forEach(b => {{
+          b.classList.remove('swapped');
+          b.innerHTML = `⇄ Set Alternate as Active Cut`;
+        }});
+        const swapBtns = altSlide ? altSlide.querySelectorAll('.btn-swap-take-full, .btn-swap-cta') : [];
+        swapBtns.forEach(b => {{
+          b.classList.add('swapped');
+          b.innerHTML = `✓ Active Cut: Alt #${{altIdx}} (Click to Revert)`;
         }});
 
-        btn.classList.add('swapped');
-        btn.innerHTML = `✓ Active Take: Alt ${{altIdx}} (Click to Revert)`;
+        const role = primarySlide.getAttribute('data-role') || '';
         reviews[seq] = {{
           seq: seq,
-          role: card.getAttribute('data-role'),
+          role: role,
           status: 'swapped',
           chosen_take: `alt_${{altIdx}}`,
           filename: altFname,
@@ -2195,15 +2330,19 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           aesthetic_score: altScore,
           note: `Swapped to alternate take #${{altIdx}} (${{altFname}} ${{altSt.toFixed(1)}}s-${{altEt.toFixed(1)}}s, ${{altDur.toFixed(1)}}s)`
         }};
-        card.classList.remove('rejected');
-        card.classList.add('swapped');
 
         const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
-        if (tcBadge) tcBadge.innerText = `${{altSt.toFixed(1)}}s → ${{altEt.toFixed(1)}}s (${{altDur.toFixed(1)}}s)`;
         const scBadge = document.getElementById(`score-badge-${{seq}}`);
-        if (scBadge) scBadge.innerHTML = `&starf; ${{altScore.toFixed(0)}}`;
+        if (tcBadge) {{
+          if (!tcBadge.hasAttribute('data-original-tc')) tcBadge.setAttribute('data-original-tc', tcBadge.innerText);
+          tcBadge.innerText = `${{altSt.toFixed(1)}}s → ${{altEt.toFixed(1)}}s (${{altDur.toFixed(1)}}s)`;
+        }}
+        if (scBadge) {{
+          if (!scBadge.hasAttribute('data-original-score')) scBadge.setAttribute('data-original-score', scBadge.innerHTML);
+          scBadge.innerHTML = `&starf; ${{altScore.toFixed(0)}}`;
+        }}
 
-        let headerPill = card.querySelector('.swapped-pill');
+        let headerPill = primarySlide.querySelector('.swapped-pill');
         if (!headerPill) {{
           headerPill = document.createElement('span');
           headerPill.className = 'swapped-pill';
@@ -2215,22 +2354,36 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           headerPill.style.padding = '2px 8px';
           headerPill.style.borderRadius = '999px';
           headerPill.style.textTransform = 'uppercase';
-          card.querySelector('.header-left').appendChild(headerPill);
+          primarySlide.querySelector('.header-left').appendChild(headerPill);
         }}
-        headerPill.innerText = `🔄 SWAPPED TO ALT ${{altIdx}}`;
+        headerPill.innerText = `🔄 SWAPPED TO ALT #${{altIdx}}`;
+
+        const tabAlt = document.getElementById(`tab-btn-${{seq}}-${{altIdx}}`);
+        if (tabAlt) tabAlt.innerText = `✓ Alt ${{altIdx}} (ACTIVE)`;
       }}
       updateCounts();
     }}
 
     function toggleApprove(seq) {{
-      const card = document.getElementById(`card-${{seq}}`);
+      const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
       const drawer = document.getElementById(`drawer-${{seq}}`);
-      card.classList.remove('rejected');
-      card.classList.toggle('approved');
-      drawer.style.display = 'none';
+      if (!wrapper || !primarySlide) return;
 
-      if (card.classList.contains('approved')) {{
-        reviews[seq] = {{ status: 'approved', note: '' }};
+      wrapper.classList.remove('rejected');
+      primarySlide.classList.remove('rejected');
+      wrapper.classList.toggle('approved');
+      primarySlide.classList.toggle('approved');
+      if (drawer) drawer.style.display = 'none';
+
+      if (wrapper.classList.contains('approved')) {{
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: primarySlide.getAttribute('data-file'),
+          status: 'approved',
+          note: ''
+        }};
       }} else {{
         delete reviews[seq];
       }}
@@ -2238,17 +2391,28 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
 
     function toggleReject(seq) {{
-      const card = document.getElementById(`card-${{seq}}`);
+      const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
       const drawer = document.getElementById(`drawer-${{seq}}`);
-      card.classList.remove('approved');
-      card.classList.toggle('rejected');
+      if (!wrapper || !primarySlide) return;
 
-      if (card.classList.contains('rejected')) {{
-        drawer.style.display = 'block';
-        const note = document.getElementById(`note-${{seq}}`).value;
-        reviews[seq] = {{ status: 'rejected', note: note }};
+      wrapper.classList.remove('approved');
+      primarySlide.classList.remove('approved');
+      wrapper.classList.toggle('rejected');
+      primarySlide.classList.toggle('rejected');
+
+      if (wrapper.classList.contains('rejected')) {{
+        if (drawer) drawer.style.display = 'block';
+        const note = document.getElementById(`note-${{seq}}`) ? document.getElementById(`note-${{seq}}`).value : '';
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: primarySlide.getAttribute('data-file'),
+          status: 'rejected',
+          note: note
+        }};
       }} else {{
-        drawer.style.display = 'none';
+        if (drawer) drawer.style.display = 'none';
         delete reviews[seq];
       }}
       updateCounts();
@@ -2256,38 +2420,45 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
 
     function appendTag(seq, text) {{
       const input = document.getElementById(`note-${{seq}}`);
+      if (!input) return;
       if (input.value) {{
         input.value += '; ' + text;
       }} else {{
         input.value = text;
       }}
-      if (!reviews[seq]) reviews[seq] = {{ status: 'rejected' }};
-      reviews[seq].note = input.value;
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      reviews[seq] = {{
+        seq: seq,
+        role: primarySlide ? primarySlide.getAttribute('data-role') : '',
+        file: primarySlide ? primarySlide.getAttribute('data-file') : '',
+        status: 'rejected',
+        note: input.value
+      }};
       updateCounts();
     }}
 
     function collectAllReviews() {{
       for (let i = 1; i <= totalBeats; i++) {{
-        const card = document.getElementById(`card-${{i}}`);
-        if (!card) continue;
+        const wrapper = document.getElementById(`beat-wrapper-${{i}}`);
+        const primarySlide = document.getElementById(`beat-card-${{i}}-0`);
+        if (!wrapper || !primarySlide) continue;
         if (reviews[i] && reviews[i].status === 'swapped') {{
-          // Preserve full swapped take metadata
           continue;
         }}
-        if (card.classList.contains('rejected')) {{
-          const noteVal = document.getElementById(`note-${{i}}`).value;
+        if (wrapper.classList.contains('rejected')) {{
+          const noteVal = document.getElementById(`note-${{i}}`) ? document.getElementById(`note-${{i}}`).value : '';
           reviews[i] = {{
             seq: i,
-            role: card.getAttribute('data-role'),
-            file: card.getAttribute('data-file'),
+            role: primarySlide.getAttribute('data-role'),
+            file: primarySlide.getAttribute('data-file'),
             status: 'rejected',
             feedback: noteVal
           }};
-        }} else if (card.classList.contains('approved')) {{
+        }} else if (wrapper.classList.contains('approved')) {{
           reviews[i] = {{
             seq: i,
-            role: card.getAttribute('data-role'),
-            file: card.getAttribute('data-file'),
+            role: primarySlide.getAttribute('data-role'),
+            file: primarySlide.getAttribute('data-file'),
             status: 'approved',
             feedback: ''
           }};
@@ -2322,19 +2493,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           text += `- Beat #${{r.seq}} (${{r.role}}): SWAPPED to ${{r.filename}} (${{r.start_sec}}s - ${{r.end_sec}}s)\n`;
           count++;
         }} else if (r.status === 'rejected') {{
-          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || 'Needs swap/fix'}}\n`;
-          count++;
-        }}
-      }}
-      if (count === 0) text += `All ${{totalBeats}} visual cuts approved without adjustments!`;
-      navigator.clipboard.writeText(text).then(() => {{
-        alert('Directorial notes copied to clipboard! Paste directly into chat with your AI Director.');
-      }});
-    }}
-      for (const k in payload.reviews) {{
-        const r = payload.reviews[k];
-        if (r.status === 'rejected') {{
-          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || 'Needs swap/fix'}}\n`;
+          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || r.note || 'Needs swap/fix'}}\n`;
           count++;
         }}
       }}
