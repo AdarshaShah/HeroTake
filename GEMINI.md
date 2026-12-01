@@ -16,7 +16,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
    - **Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)**:
      * **🛑 Breakpoint 1A: Interactive Clip Selection Dashboard (BEFORE Script Generation)**:
        - Before synthesizing the voiceover script and before recording audio, compile `<PROJECT_DIR>/storyboard_dashboard.html` in **Phase 1A Clip Selection Mode** (with embedded HTML5 `<video>` players, full-source scrubbing proxies `previews/src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, and `full_preview_reel.mp4`).
-       - **Single Episode-Folder Link Law**: Always compile and share ONLY the single `file:///<PROJECT_DIR>/storyboard_dashboard.html` URL inside `AI_Projects/<Project_Name>/`. Never create or share duplicate dashboard links in `.gemini/brain/`.
+       - **Single Episode-Folder Link Law**: Always compile and share ONLY the single `file:///<PROJECT_DIR>/storyboard_dashboard.html` URL inside `<Project_Dir>/`. Never create or share duplicate dashboard links in `.gemini/brain/`.
        - **Bake-In Algorithmic Go / No-Go Pre-Flight Feasibility Scorecard Directly into Dashboard**:
          * Predictive viral retention feasibility score (0–100%) and verdict badge embedded prominently at the very top of `storyboard_dashboard.html` so the creator never needs to open or refer to another file.
          * Evaluates the 5 Retention Vectors:
@@ -39,20 +39,22 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
    - For channel-specific episodes (e.g. *Disha Mil Hi Gayi*), also honor the channel profile in `profiles/channels/` and the local folder constitution in `Disha Mil Hi Gayi/GEMINI.md`.
 
 
-2. **Folder Structure Architecture & Raw Media Hygiene**:
-   - **Strict Two-Tier Directory Separation for All Projects**:
-     * **Tier 1: Raw Footage Folder (`Videos/<Channel>/<Project_Name>` or `Videos/<Project_Name>`)**:
-       - Contains **STRICTLY original raw camera files** (`VID...mp4`, raw card dumps).
-       - **Purge-Ready by Design**: The creator will delete this entire folder anytime to free up SSD space after shooting/editing.
-       - **Zero Generation Ingress**: NEVER write generated files, scripts, audio mixes, overlays, manifests, or exports into this raw media directory. It must remain 100% pure raw footage.
-     * **Tier 2: AI Projects Permanent Vault (`Videos/AI_Projects/<Project_Name>/`)**:
-       - **ALL AI-generated assets MUST be created and stored here exclusively**:
-         - Directorial plans (`directorial_plan.json`), narrative scripts (`narrative_script.md`, `narrative_script.json`)
-         - Subtitles (`*_subtitles.srt`), EDL markers, and project packages
-         - Audio mixes, stems, Foley, and voiceover (`vo_editing/`, `sfx_*.wav`, `master_audio_mix.wav`, `background_music.mp3`)
-         - Overlays & motion graphics (`overlays/`, transparent PNGs, ProRes MOVs, Fusion presets)
-         - Keyframe manifests, analysis reports, and deliverables (`Deliveries/`)
-       - All non-raw media imported into DaVinci Resolve MUST point directly to `AI_Projects/<Project_Name>/` so raw footage can be purged safely without causing "Media Offline" errors.
+2. **Single-Folder Project Architecture & Raw Media Hygiene**:
+   - **One Unified Project Folder (`Videos/<Channel>/<Project_Name>/` or `Videos/<Project_Name>/`)**:
+     * Every project lives inside **one single folder** containing both its raw footage subfolder and all AI-generated assets:
+       - **Raw Footage Subfolder (`<Project_Dir>/raw_clips/`)**:
+         - Contains **STRICTLY original raw camera files** (`VID...mp4`, raw card dumps). If raw clips are placed in `<Project_Dir>/` root, move them into `<Project_Dir>/raw_clips/` before processing.
+         - **Purge-Ready by Design**: The creator can delete `<Project_Dir>/raw_clips/` anytime to free up SSD space after editing.
+         - **Zero Generation Ingress**: NEVER write generated files, scripts, audio mixes, overlays, manifests, or exports into `raw_clips/`.
+       - **Project Root (`<Project_Dir>/`)**:
+         - **ALL AI-generated assets MUST be created and stored directly in `<Project_Dir>/`**:
+           - Directorial plans (`directorial_plan.json`), narrative scripts (`narrative_script.md`, `narrative_script.json`), `notes.json`, `canonical_menu.json`
+           - Dashboards & previews (`storyboard_dashboard.html`, `voiceover_studio.html`, `previews/`, `temp_keyframes/`)
+           - Subtitles (`*_subtitles.srt`), EDL markers (`project_markers.edl`), FCPXML (`project_timeline.fcpxml`)
+           - Audio mixes, stems, Foley, and voiceover (`vo_editing/`, `sfx_*.wav`, `master_audio_mix.wav`, `background_music.mp3`)
+           - Overlays & motion graphics (`overlays/`, transparent PNGs, ProRes MOVs, Fusion presets)
+           - Deliverables (`Deliveries/`)
+         - All non-raw media imported into DaVinci Resolve MUST point directly to `<Project_Dir>/` so `raw_clips/` can be purged safely without causing "Media Offline" errors.
    - **Drift Deprecated (No More Drift)**:
      * Drift (and `.drift` project files) is completely retired and no longer used.
      * Never generate, reference, or expect `.drift` files in any project.
@@ -74,7 +76,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
        - **Track A4**: Solo Voiceover / Story Spine (`Master_Dialogue_VO`)
      * **Dual-Voiceover / Couple Banter Projects (MANDATORY DUAL-LAYER RULE)**:
        - **Track A1**: `Scratch_Audio_Muted` (Phone camera scratch audio strictly muted to eliminate room chatter)
-       - **Track A2**: `Background_Music` (Ducked to -21dB during speech, swelling into loop seam)
+       - **Track A2**: `Background_Music` (Ducked to -18dB during speech, swelling into loop seam)
        - **Track A3**: `SFX_Crunch` / Foley cues (Action SFX aligned to first visual frames)
        - **Track A4**: `VO_Divya` (Divya's dedicated voiceover layer with individual trimmed clips frame-aligned)
        - **Track A5**: `VO_Adarsha` (Adarsha's dedicated voiceover layer with individual trimmed clips frame-aligned)
@@ -120,17 +122,17 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
 
 6. **Mandatory Laptop Hardware Performance Preset (Iris Xe & 4-Core CPU)**:
    - **Enforce Preset Everywhere**: All newly initialized DaVinci Resolve projects, FCPXML imports, and bridge sync operations must enforce the `Laptop_IrisXe_FastVertical_60fps` configuration:
-     * **Timeline Format**: `720x1280 HD 720P @ 60fps` (Vertical resolution enabled) for zero-dropped-frame editing.
+     * **Timeline & Render Format**: `720x1280 HD 720P @ 60fps` (Vertical resolution enabled) for zero-dropped-frame editing and fast hardware rendering in Resolve Studio.
      * **Optimized & Proxy Media**: `DNxHR SQ` (Resolution: `Half`), strictly avoiding ProRes HQ to protect SSD space and bus bandwidth.
-     * **Render Cache**: `DNxHR SQ` with `Smart` mode, background caching enabled after `3 seconds`.
+     * **Render Cache**: `Smart` mode (`DNxHR SQ`), strictly enabled in DaVinci Resolve Studio with background caching after `3 seconds`.
      * **Background Auto-Caching**: `Composites` and `Fusion Effects` caching strictly enabled in user mode.
    - **Preset Asset Persistence**: Backed up at [Laptop_IrisXe_FastVertical_60fps.xml](file:///C:/Users/91947/Videos/Laptop_IrisXe_FastVertical_60fps.xml) and loaded automatically via `resolve_generator.py` and the DaVinci Resolve Python Scripting API (`davinci-resolve` MCP) upon every conform.
 
 7. **Canonical File Placement, Synchronization & Git Tracking Law**:
    - **Canonical Local Repository**: The master source-controlled codebase resides at `C:\Users\91947\HeroTake` (remote: `https://github.com/AdarshaShah/HeroTake.git`, branch: `main`).
    - **Where Every File Type MUST Live (Zero Misplacement Law)**:
-     * **Raw Camera Footage**: `C:\Users\91947\Videos\<Channel>\<Project_Name>\` (100% pure raw media only — zero AI-generated files).
-     * **Episode AI Outputs & Dashboards**: `C:\Users\91947\Videos\AI_Projects\<Project_Name>\` (storyboards, `storyboard_dashboard.html`, `voiceover_studio.html`, `narrative_script.md`, `notes.json`, `previews/`, audio stems, overlays, FCPXML/EDL/SRT, `Deliveries/`). Never create duplicate dashboards in `.gemini\brain\`.
+     * **Raw Camera Footage**: `<Project_Dir>/raw_clips/` inside `C:\Users\91947\Videos\<Channel>\<Project_Name>\` or `C:\Users\91947\Videos\<Project_Name>\` (100% pure raw media only — zero AI-generated files).
+     * **Episode AI Outputs & Dashboards**: Directly inside `<Project_Dir>/` (storyboards, `storyboard_dashboard.html`, `voiceover_studio.html`, `narrative_script.md`, `notes.json`, `previews/`, `overlays/`, audio stems, FCPXML/EDL/SRT, `Deliveries/`). Never create duplicate dashboards in `.gemini\brain\`.
      * **Skills (`herotake-director`, `disha-youtube-strategist`, etc.)**:
        - Canonical git source: `C:\Users\91947\HeroTake\skills\<skill-name>\`
        - Active runtime mirror: `C:\Users\91947\.gemini\config\skills\<skill-name>\`
@@ -139,10 +141,32 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * **Workspace & Channel Constitutions**:
        - Master workspace rules: `C:\Users\91947\Videos\GEMINI.md` $\leftrightarrow$ mirrored to `C:\Users\91947\HeroTake\GEMINI.md`.
        - Channel rules: `C:\Users\91947\Videos\Disha Mil Hi Gayi\GEMINI.md` (must stay aligned with `profiles/channels/disha.md` and `Videos/GEMINI.md`).
-     * **Core Engine, Docs & Presets**: `C:\Users\91947\HeroTake\herotake\`, `C:\Users\91947\HeroTake\docs\`, `C:\Users\91947\HeroTake\AGENTS.md`, `C:\Users\91947\HeroTake\CLAUDE.md`.
+     * **Core Engine, Docs & Presets**: `C:\Users\91947\HeroTake\herotake\`, `C:\Users\91947\HeroTake\docs\`, `C:\Users\91947\HeroTake\AGENTS.md`.
    - **Mandatory Post-Edit Sync & Local Git Commit**:
      * After ANY edit to skills, channel profiles, `GEMINI.md`, core engine code, or documentation, **verify all mirrors match** and **immediately stage and commit** in `C:\Users\91947\HeroTake` with a conventional commit message (`feat:`, `fix:`, `docs:`, `refactor:`).
      * Never leave uncommitted changes in `C:\Users\91947\HeroTake` at the end of a session, keeping `main` clean and ready for `git push origin main`.
+
+8. **HeroTake CLI Quick Reference & Engineering Rules**:
+   - **Common CLI Commands**:
+     * `pip install -e .` : Install HeroTake in editable development mode.
+     * `herotake doctor` : Check system prerequisites (FFmpeg, GPU acceleration, DaVinci Resolve).
+     * `herotake install` : Deploy skills and subagents into Antigravity and DaVinci Resolve.
+     * `herotake demo` : Run the 5-second end-to-end synthetic pipeline smoke test.
+     * `herotake inspect --dir "<DIR>"` : Triage camera metadata, CFR/VFR, HDR, and sample rates.
+     * `herotake extract_keyframes --dir "<DIR>"` (or `herotake extract`) : Extract Ultra 96-cell storyboard contact sheets (`@ 4 FPS` / 24s per sheet) and run acoustic VAD.
+     * `herotake analyze --dir "<DIR>"` : Run multi-vector audit, select candidate clips, and render Phase 1A Interactive Clip Dashboard (`storyboard_dashboard.html`).
+     * `herotake script --dir "<DIR>"` : Synthesize synchronized voiceover script (`narrative_script.md`) on confirmed clips and update dashboard to Teleprompter Mode + `voiceover_studio.html`.
+     * `herotake dashboard --dir "<DIR>"` (or `herotake review`) : Render or open Interactive Storyboard Dashboard.
+     * `herotake generate_resolve --dir "<DIR>"` : Compile DaVinci Resolve FCPXML, Fairlight VO cue markers, overlays, and subtitles (only after human VO confirmation & explicit creator fallback consent if Resolve MCP is disconnected).
+     * `herotake conform --output "<DIR>"` : Conform cuts directly into DaVinci Resolve.
+     * `herotake diff --dir "<DIR>"` : Audit live timeline edits against directorial plan (`< 2 ms`).
+     * `herotake publish --channel <name>` : Generate fresh `youtube_social_package.md` and execute Phase 4 dual publishing gate.
+     * `herotake audio` (or `vault` / `bgm`) : Browse, search, and manage the 7-Pillar Background Music Vault.
+   - **Engineering Rules**:
+     * Use Python 3.10+ standard libraries and NumPy vectorization for performance.
+     * Keep `audio_scanner.py` execution latency under `30ms` per clip.
+     * Preserve Breakpoint 1A/1B (Clips First, Script Second, Overlay Selection, Human VO Check) and STOP-and-ask Offline Interchange Fallback.
+     * Enforce `720x1280 @ 60fps` (`720p`) and `Smart` Render Cache (`Laptop_IrisXe_FastVertical_60fps`) across all timelines and renders.
 
 
 

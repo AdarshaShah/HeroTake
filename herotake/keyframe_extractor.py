@@ -724,9 +724,8 @@ def extract_clip_keyframes(video_files, input_dir=None, output_dir=None, aspect=
     elif input_dir is None:
         input_dir = os.path.dirname(os.path.abspath(video_files[0]))
         ai_edits_dir = get_output_dir(input_dir)
-    elif os.path.basename(os.path.normpath(input_dir)).lower() in ("ai_edits", "ai_projects"):
-        ai_edits_dir = os.path.abspath(input_dir)
-        input_dir = os.path.dirname(ai_edits_dir)
+    elif os.path.basename(os.path.normpath(input_dir)).lower() in ("raw_clips", "raw clips", "ai_edits", "ai_projects"):
+        ai_edits_dir = get_output_dir(input_dir)
     else:
         ai_edits_dir = get_output_dir(input_dir)
         

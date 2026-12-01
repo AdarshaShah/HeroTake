@@ -222,7 +222,7 @@ def extract_spoken_intervals_from_audio(vo_audio_path, min_silence_sec=0.35, ene
 def generate_ducking_volume_keyframes(segments, has_voiceover=True, fps=60.0):
     """
     Generates volume keyframe envelopes for Track A2 (Music):
-    - When voiceover speaks: -14 dB
+    - When voiceover speaks: -18 dB
     - Visual breathing room (pauses): -4 dB
     - Music-only mode: constant 0 dB
     Returns list of {"frame": int, "gain_db": float, "timecode": str}
@@ -239,7 +239,7 @@ def generate_ducking_volume_keyframes(segments, has_voiceover=True, fps=60.0):
         dur_frames = int(round(dur_sec * int_fps))
         has_vo = bool(seg.get("voiceover_line") or seg.get("suggested_voiceover"))
         
-        gain = -14.0 if has_vo else -4.0
+        gain = -18.0 if has_vo else -4.0
         keyframes.append({
             "frame": current_frame,
             "gain_db": gain,

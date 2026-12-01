@@ -4,7 +4,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-_DEFAULT_PROJECT_DIR = Path.home() / "Videos" / "AI_Projects"
+_DEFAULT_PROJECT_DIR = Path.home() / "Videos"
 DEFAULT_CATALOG_PATH = str(_DEFAULT_PROJECT_DIR / "visual_clip_catalog.json")
 DEFAULT_STREAM_PATH = str(_DEFAULT_PROJECT_DIR / "visual_clip_audit_stream.jsonl")
 

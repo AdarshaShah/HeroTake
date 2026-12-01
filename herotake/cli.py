@@ -14,7 +14,7 @@ if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
 try:
-    from .config import get_output_dir, DEFAULT_CONFIG
+    from .config import get_output_dir, organize_raw_clips_dir, DEFAULT_CONFIG
     from .analyzer import (
         get_clip_metadata, classify_camera_hardware,
         find_all_highlight_windows, detect_video_color_flatness,
@@ -27,7 +27,7 @@ try:
     from .resolve_generator import build_resolve_package
     from .gemini_vision import analyze_clip_with_gemini
 except ImportError:
-    from herotake.config import get_output_dir, DEFAULT_CONFIG
+    from herotake.config import get_output_dir, organize_raw_clips_dir, DEFAULT_CONFIG
     from herotake.analyzer import (
         get_clip_metadata, classify_camera_hardware,
         find_all_highlight_windows, detect_video_color_flatness,
@@ -89,7 +89,7 @@ def discover_video_files(directory):
     """
     ignore_dirs = {
         '_organized', '_organized_by_date_and_camera', 'temp_', 'temp_keyframes',
-        'ai_projects', 'ai_edits', 'deliveries', 'overlays', '.tmp_'
+        'deliveries', 'overlays', 'previews', 'vo_editing', '.tmp_'
     }
     video_files = []
     for root, dirs, files in os.walk(directory):
@@ -114,7 +114,7 @@ def main():
     # 2. extract_keyframes (alias: extract)
     keyframe_parser = subparsers.add_parser("extract_keyframes", aliases=["extract"], help="Extract storyboards with adaptive sampling and candidate peaks")
     keyframe_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
-    keyframe_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    keyframe_parser.add_argument("--output", type=str, default=None, help="Custom output directory (default: <ProjectDir> itself, with raw clips in raw_clips/)")
     keyframe_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio canvas")
     keyframe_parser.add_argument("--chunk_duration", type=float, default=15.0, help="Maximum video duration per chapter page (default: 15.0s)")
     keyframe_parser.add_argument("--fps", type=float, default=4.0, help="Storyboard sampling rate (default: 4.0 for 4 FPS / 250ms cadence)")
@@ -128,15 +128,15 @@ def main():
     analyze_parser.add_argument("--script", action="store_true", help="Immediately synthesize voiceover script on selected clips without pausing for clip review")
     analyze_parser.add_argument("--force-resolve", action="store_true", help="Force immediate DaVinci Resolve FCPXML generation bypassing Breakpoint 1 gate")
     analyze_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
-    analyze_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    analyze_parser.add_argument("--output", type=str, default=None, help="Custom output directory (default: <ProjectDir> itself, with raw clips in raw_clips/)")
     analyze_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
     analyze_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
     analyze_parser.add_argument("--vo", type=str, default=None, help="Path to recorded human voiceover audio file (.mp3 / .wav)")
     analyze_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode: 'vo' (voiceover + music), 'music_only', or 'preview'")
-    analyze_parser.add_argument("--target_duration", type=float, default=30.0, help="Target reel duration in seconds (default: 30.0s, optimal for >70%% APV & high loop retention)")
+    analyze_parser.add_argument("--target_duration", type=float, default=26.5, help="Target reel duration in seconds (default: 26.5s / 1590 frames @ 60fps)")
     analyze_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Primary aspect ratio")
     analyze_parser.add_argument("--fps", type=float, default=60.0, help="Target timeline frame rate (default: 60.0 fps)")
-    analyze_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="480p", help="Timeline proxy resolution (e.g. 480p, 720p, 1080p; default: 480p)")
+    analyze_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="720p", help="Timeline resolution (default: 720p = 720x1280 @ 60fps)")
     analyze_parser.add_argument("--min_aesthetic_score", type=float, default=75.0, help="Minimum aesthetic score threshold")
     analyze_parser.add_argument("--gemini", action="store_true", help="Enable Gemini Multimodal Vision API")
     analyze_parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
@@ -151,14 +151,15 @@ def main():
     # 4. generate_resolve
     resolve_parser = subparsers.add_parser("generate_resolve", help="Generate DaVinci Resolve Free FCPXML & internal script")
     resolve_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
-    resolve_parser.add_argument("--output", type=str, default=None, help="Custom output archive directory (default: Videos/AI_Projects/<ProjectName>)")
+    resolve_parser.add_argument("--output", type=str, default=None, help="Custom output directory (default: <ProjectDir> itself, with raw clips in raw_clips/)")
     resolve_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
     resolve_parser.add_argument("--music", type=str, default=None, help="Path to background music file (.mp3 / .wav)")
     resolve_parser.add_argument("--vo", type=str, default=None, help="Path to recorded human voiceover audio file (.mp3 / .wav)")
     resolve_parser.add_argument("--audio_mode", type=str, choices=["vo", "music_only", "preview"], default="vo", help="Audio mode")
     resolve_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default="9:16", help="Target aspect ratio")
     resolve_parser.add_argument("--fps", type=float, default=60.0, help="Target timeline frame rate (default: 60.0 fps)")
-    resolve_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="480p", help="Timeline proxy resolution (e.g. 480p, 720p, 1080p; default: 480p)")
+    resolve_parser.add_argument("--timeline_res", type=str, choices=["480p", "720p", "1080p"], default="720p", help="Timeline resolution (default: 720p = 720x1280 @ 60fps)")
+    resolve_parser.add_argument("--overlay_preset", type=str, default=None, help="Overlay Selector preset (everyday_gold, arcade_cafe, road_trip, acid_cyber, quiet_luxury, chili_bistro, tokyo_cobalt, western_ghats)")
     
     # 5. diff
     diff_parser = subparsers.add_parser("diff", help="Audit live timeline edits against directorial plan (< 2 ms)")
@@ -257,6 +258,8 @@ def main():
 
     # ACTION 2: EXTRACT KEYFRAMES (OR EXTRACT ALIAS)
     elif args.command in ("extract_keyframes", "extract"):
+        if ai_edits_dir and os.path.abspath(target_dir) == os.path.abspath(ai_edits_dir):
+            organize_raw_clips_dir(ai_edits_dir)
         files = discover_video_files(target_dir)
         files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
         print(f"\n[KEYFRAMES] Extracting storyboards for {len(files)} clips across directory tree (largest to smallest)...")
@@ -279,10 +282,12 @@ def main():
         if args.command == "generate_resolve":
             print(f"[RESOLVE] Generating Resolve package for: {target_dir}")
             if not hasattr(args, 'gemini'): args.gemini = False
-            if not hasattr(args, 'target_duration') or args.target_duration is None: args.target_duration = 30.0
+            if not hasattr(args, 'target_duration') or args.target_duration is None: args.target_duration = 26.5
             if not hasattr(args, 'min_aesthetic_score') or args.min_aesthetic_score is None: args.min_aesthetic_score = 75.0
             if not hasattr(args, 'workers') or args.workers is None: args.workers = 4
 
+        if ai_edits_dir and os.path.abspath(target_dir) == os.path.abspath(ai_edits_dir):
+            organize_raw_clips_dir(ai_edits_dir)
         all_files = discover_video_files(target_dir)
         all_files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
         file_map = {os.path.basename(f): f for f in all_files}
@@ -528,13 +533,11 @@ def main():
         except Exception as e:
             print(f"[WARN] Failed to write selected_segments.json: {e}")
 
-        # PHASE 1A: Render Interactive Clip Selection Dashboard FIRST (Before Voiceover Script)
-        print(f"\n[3/5] Rendering Phase 1A Interactive Clip Selection Dashboard ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
+        # PHASE 1A: Render Interactive Clip Selection Dashboard FIRST (Before Voiceover Script & Overlays)
+        print(f"\n[3/4] Rendering Phase 1A Interactive Clip Selection Dashboard ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
         dash_path = generate_storyboard_dashboard(selected_segments, ai_edits_dir, project_title=project_title, channel=channel_val, fps=timeline_fps)
-        
-        timeline_res = getattr(args, 'timeline_res', None) or (plan_data.get('timeline_res') if 'plan_data' in locals() and plan_data else None) or "480p"
-        print(f"[4/5] Generating branded social overlay PNGs ({channel_val}) in {args.aspect} ({timeline_res})...")
-        overlays = generate_project_overlays(selected_segments, ai_edits_dir, aspect=args.aspect, timeline_res=timeline_res, channel=channel_val)
+
+        timeline_res = getattr(args, 'timeline_res', None) or (plan_data.get('timeline_res') if 'plan_data' in locals() and plan_data else None) or "720p"
         
         # Check if immediate script synthesis was requested via --script
         generate_script_flag = getattr(args, 'script', False)
@@ -544,10 +547,9 @@ def main():
             print("\n" + "=" * 76)
             print("[BREAKPOINT 1A] INTERACTIVE CLIP SELECTION DASHBOARD READY!")
             print("=" * 76)
-            print(f"Output Folder                   : {ai_edits_dir}")
+            print(f"Project Folder                  : {ai_edits_dir}")
             print(f"Interactive Clip Dashboard      : {dash_path}")
             print(f"Selected Clips Manifest         : {segments_json_path}")
-            print(f"Mobile Overlays Folder          : {os.path.join(ai_edits_dir, 'overlays')}")
             print("-" * 76)
             print("STATUS: Visual clips selected. Voiceover script NOT YET synthesized.")
             print("NEXT STEPS (CREATOR ACTION REQUIRED):")
@@ -583,6 +585,18 @@ def main():
             print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
             print("=" * 76 + "\n")
             return
+
+        overlay_preset_val = getattr(args, "overlay_preset", None)
+        print(f"\n[OVERLAYS] Generating branded social overlay PNGs ({channel_val}, preset={overlay_preset_val or 'auto'}) in {args.aspect} ({timeline_res})...")
+        overlays = generate_project_overlays(
+            selected_segments,
+            ai_edits_dir,
+            aspect=args.aspect,
+            target_fps=timeline_fps,
+            timeline_res=timeline_res,
+            channel=channel_val,
+            overlay_preset=overlay_preset_val,
+        )
 
         print(f"\n[RESOLVE] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
         audio_mode_val = getattr(args, "audio_mode", "vo")

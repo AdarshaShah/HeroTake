@@ -36,19 +36,29 @@ def get_scene_visual_summary(clip_name, ai_vision=None, metadata=None):
     clean_name = os.path.splitext(os.path.basename(clip_name))[0].replace('_', ' ').title()
     return f"Dynamic highlight shot from '{clean_name}'."
 
-def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel", target_fps=60.0):
+def generate_cinematic_narrative_script(
+    segments,
+    project_title="Cinematic Reel",
+    target_fps=60.0,
+    channel="disha",
+    style="kanishk_vlog",
+    radio_edit_mode=True,
+    episode_brief=None,
+):
     """
-    Synthesizes a high-retention cinematic narrative script for manual voiceover recording.
-    Engineered for YouTube Shorts & Instagram Reels:
-    - Split Hook (Cut 1 Micro-Detail 0.0s - 1.8s + Cut 2 Scale Reveal 1.8s - 3.5s)
-    - Mid-Video Pattern Interrupt (12s - 14s) to overcome the 14s AVD cliff
-    - Front-Loaded Hero Climax (18s - 24s) before viewer drop-off
-    - Seamless Infinite Loop Outro (25s - 30s) connecting directly back into Cut 1 for >100% APV
+    Synthesizes a story-first narrative script for human voiceover recording ("Radio-Edit First").
+    Aligned with:
+    - Disha couple vlog constitution (Divya-lead ~68-72%, Adarsha-support ~28-32%)
+    - Kanishk-style reflective storytelling (1 emotional "why", zero screen-labeling,
+      people/atmosphere over monuments, lived-experience tips, grounded reflection)
+    - Natural 1.0x human pace (130-138 WPM / ~2.25 words/sec)
     """
     total_segments = len(segments)
     script_segments = []
     accumulated_time = 0.0
     accumulated_frames = 0
+    is_disha = "disha" in (channel or "disha").lower()
+    spoken_turn_idx = 0
 
     for idx, seg in enumerate(segments):
         clip_path = seg.get('clip_path') or seg.get('filename') or f"Clip_{idx+1}.mp4"
@@ -63,68 +73,86 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
         # Check B-roll Spoken Audio Alignment (Type 1: Mute, Type 2: Foley, Type 3: Candid L-Cut)
         audio_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action")
         audio_category = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category")
+        live_tx = str(seg.get("live_transcript") or seg.get("transcript") or seg.get("spoken_text") or seg.get("live_dialogue") or "").strip()
         is_lcut = seg.get("is_l_cut_candidate") or seg.get("acoustic_vector", {}).get("is_l_cut_candidate", False) or (audio_action == "spotlight_lcut")
+        _logistics_markers = ("mic on", "mic check", "camera", "focus hua", "take 2", "take two", "idhar dekh", "udhar dekh", "angle", "phir se", "record ho raha", "recording on")
+        if is_lcut and (seg.get("banter_audit") == "drop_logistics" or (bool(live_tx) and any(m in live_tx.lower() for m in _logistics_markers))):
+            is_lcut = False
+            audio_action = "ambient"
+            audio_category = "muted_logistics_banter"
         
         current_time = accumulated_time
         if is_lcut or audio_category == "candid_reaction":
-            role_name = "Candid Banter (L-Cut)"
+            role_name = seg.get("role") or "Candid Banter (L-Cut)"
             vocal_tone = "Raw Unscripted Chemistry"
-            cadence_note = "Leave silent in studio VO! Live camera mic dialogue takes primary spotlight on Track A2 (0dB)."
-            narration_line = "[LIVE CANDID BANTER - Studio VO Pauses]"
+            cadence_note = "Leave silent in studio VO! Live camera mic dialogue takes primary spotlight on Track A1/A2 (0dB). Bridge studio VO smoothly into/out of this."
+            narration_line = f"[LIVE ON-CAMERA - Do Not Re-Record]: \"{live_tx}\"" if live_tx else "[LIVE CANDID BANTER - Studio VO Pauses]"
             target_words = 0
         elif seg.get('role'):
             role_name = seg['role']
-            vocal_tone = seg.get('vocal_tone', 'Warm, Intimate & Poetic')
-            cadence_note = seg.get('cadence_direction', 'Spacious, natural human delivery with room for music to breathe.')
+            vocal_tone = seg.get('vocal_tone', 'Warm, Reflective & Conversational')
+            cadence_note = seg.get('cadence_direction', '1.0x natural Living Room Chai delivery (130-138 WPM) with room to breathe.')
             if audio_action == "foley_texture" or audio_category == "diegetic_foley":
-                cadence_note += " (Track A2 Foley texture active at -15dB; read voiceover clearly over atmospheric background)."
+                cadence_note += " (Ambient Foley active at -15dB; read naturally over texture)."
         elif idx == 0:
             role_name = "Hook Detail"
             vocal_tone = "Intimate, Curious & Warm"
-            cadence_note = "Immediate hook under 2.0s. Draws the viewer into the texture or craft."
+            cadence_note = "Immediate emotional hook. Draws the viewer into why this moment mattered."
         elif idx == 1:
             role_name = "Hook Scale / Context"
             vocal_tone = "Expansive & Wondering"
-            cadence_note = "Gracefully expands the space right after the intimate detail."
+            cadence_note = "Opens up the emotional why behind the journey."
         elif idx == total_segments - 1:
-            role_name = "Seamless Loop Outro"
-            vocal_tone = "Contemplative & Connecting"
-            cadence_note = "Zero abrupt goodbye. Ends on an unfinished clause looping smoothly back to Cut #1."
+            role_name = "Reflective Outro" if total_segments > 12 else "Seamless Loop Outro"
+            vocal_tone = "Grounded, Warm & Reflective"
+            cadence_note = "Land one genuine reflection on how the day felt before the cliffhanger."
         elif (11.0 <= current_time <= 16.0) or (total_segments >= 5 and idx == total_segments // 2):
             role_name = "Pattern Interrupt"
-            vocal_tone = "Awe-Inspired & Wondering"
-            cadence_note = "Natural shift in gaze or elevation (looking up), breaking visual fatigue."
+            vocal_tone = "Awe-Inspired & Candid"
+            cadence_note = "Notice a human detail, sound, or sudden mood shift."
         elif (idx >= total_segments - 3 and idx < total_segments - 1):
-            role_name = "Hero Climax / Darshan"
-            vocal_tone = "Poetic, Reverent & Majestic"
-            cadence_note = "Front-loaded hero moment allowing the sacred and artistic grandeur to breathe."
+            role_name = "Hero Climax / Reflection"
+            vocal_tone = "Warm, Unhurried & Sincere"
+            cadence_note = "Let the atmosphere and lived feeling breathe."
         else:
-            role_name = "Artisanal Journey"
-            vocal_tone = "Warm, Story-Driven & Reflective"
-            cadence_note = "Smooth rhythm celebrating the craftsmanship, community, and heritage."
+            role_name = "Story Beat"
+            vocal_tone = "Warm, Story-Driven & Conversational"
+            cadence_note = "Never label what is on screen; share what it felt like or what you noticed."
             
-        # Word budget based on ~2.3 words per second (140 wpm)
+        # Word budget based on 1.0x natural conversational pace (130-138 WPM => ~2.25 words/sec)
         if not is_lcut and audio_category != "candid_reaction":
-            target_words = max(3, int(round(duration * 2.3)))
+            target_words = max(3, int(round(duration * 2.25)))
         visual_desc = seg.get('visual_description') or get_scene_visual_summary(basename, ai_vision)
-        
-        # High-retention voiceover line drafts tailored to Shorts algorithm & loop architecture
+
+        # Speaker assignment: Divya-lead (~70%) / Adarsha-support (~30%) for Disha
+        assigned_speaker = seg.get("speaker")
+        if not assigned_speaker and is_disha and not (is_lcut or audio_category == "candid_reaction"):
+            assigned_speaker = "Adarsha" if (spoken_turn_idx % 3 == 2) else "Divya"
+            spoken_turn_idx += 1
+
+        # Voiceover line synthesis (preserving existing/pre-authored lines & vo_split)
         if is_lcut or audio_category == "candid_reaction":
             narration_line = "[LIVE CANDID BANTER - Studio VO Pauses]"
-        elif seg.get('suggested_voiceover'):
+        elif seg.get('suggested_voiceover') is not None and str(seg.get('suggested_voiceover')).strip() != "":
             narration_line = seg['suggested_voiceover']
+        elif seg.get('suggested_voiceover') == "" and ("teaser" in role_name.lower() or "music" in vocal_tone.lower() or "slate" in role_name.lower()):
+            narration_line = ""
+            target_words = 0
         elif "hook detail" in role_name.lower():
-            narration_line = f"Look closely at this detail..."
+            narration_line = "[Divya]: Kabhi kabhi bas ek chhota sa break lena padta hai, bina kisi bhaag-daud ke..."
         elif "hook scale" in role_name.lower() or "context" in role_name.lower():
-            narration_line = f"...because what seems impossible from up close completely transforms from here."
+            narration_line = "[Divya]: ...aur jab shehar ka shor peeche chhoot-ta hai, tab asli safar shuru hota hai."
         elif "pattern" in role_name.lower() or "interrupt" in role_name.lower():
-            narration_line = f"Wait—look at what happens when the light hits this exact angle."
+            narration_line = "[Adarsha]: Yahan aake realise hota hai ki log sirf jagah nahi, apni speed bhi badal dete hain."
         elif "climax" in role_name.lower() or "darshan" in role_name.lower():
-            narration_line = f"And right here, in the inner sanctum, the sheer artistry takes your breath away."
-        elif "loop" in role_name.lower() or "outro" in role_name.lower():
-            narration_line = f"...which is the real reason everyone is obsessed with..."
+            narration_line = "[Divya]: Iss pal mein kuch extra bolne ki zaroorat hi nahi thi—bas khade rehke mehsoos karna tha."
+        elif "outro" in role_name.lower() or "loop" in role_name.lower():
+            narration_line = "[Divya]: Aaj ke din ne ek baat sikha di—slow hona bhi zaroori hota hai."
         else:
-            narration_line = f"Every curve and texture tells a story you won't find anywhere else."
+            if assigned_speaker == "Adarsha":
+                narration_line = "[Adarsha]: Humne ek cheez notice ki—jitna kam plan karo, utna zyada maza aata hai."
+            else:
+                narration_line = "[Divya]: Aas-paas ke logon ki warmth aur yeh shaanti—yahi toh hum dhoondh rahe the."
 
         record_frame = int(round(accumulated_time * target_fps))
         record_tc = sec_to_smpte_timecode(accumulated_time, target_fps)
@@ -148,8 +176,34 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
             "vocal_tone": vocal_tone,
             "cadence_direction": cadence_note,
             "word_budget": target_words,
-            "suggested_voiceover": narration_line
+            "suggested_voiceover": narration_line,
+            "radio_edit_mode": radio_edit_mode,
         }
+        if seg.get("bgm_cue"):
+            script_entry["bgm_cue"] = seg["bgm_cue"]
+        else:
+            r_low = f"{role_name} {visual_desc}".lower()
+            if is_lcut or audio_category == "candid_reaction":
+                script_entry["bgm_cue"] = "Drop BGM (-30dB / Mute) — Let live camera audio & L-Cut lead"
+            elif "teaser" in r_low or "hook" in r_low:
+                script_entry["bgm_cue"] = "Rhythmic Acoustic Pluck / Upbeat Travel Hook (-12dB)"
+            elif any(k in r_low for k in ("sleeper", "bus", "night", "berth", "washroom", "transit")):
+                script_entry["bgm_cue"] = "Chill Lo-Fi / Soft Night Acoustic Guitar (-22dB under VO)"
+            elif any(k in r_low for k in ("bazaar", "mall", "glenary", "pastry", "pastries", "momo", "food", "tea", "cafe", "bakery", "shopping")):
+                script_entry["bgm_cue"] = "Upbeat Indie-Pop / Playful Acoustic Groove (-22dB under VO)"
+            elif any(k in r_low for k in ("anniversary", "geodome", "dome", "sunset", "outro", "candle", "dinner")):
+                script_entry["bgm_cue"] = "Warm Nostalgic Piano-Guitar Resolve (-22dB under VO)"
+            else:
+                script_entry["bgm_cue"] = "Warm Cinematic Indie-Folk Swell (-22dB under VO)"
+        if seg.get("vo_split"):
+            script_entry["vo_split"] = seg["vo_split"]
+        elif assigned_speaker and narration_line and "[LIVE CANDID BANTER" not in narration_line:
+            clean_txt = narration_line.replace("[Divya]:", "").replace("[Adarsha]:", "").strip()
+            script_entry["vo_split"] = [{
+                "speaker": assigned_speaker,
+                "track": "A4" if assigned_speaker == "Divya" else "A5",
+                "line": clean_txt,
+            }]
         if seg.get("transform"):
             script_entry["transform"] = seg["transform"]
         if "pattern" in role_name.lower() or "interrupt" in role_name.lower():
@@ -161,15 +215,17 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
         accumulated_time += duration
         accumulated_frames += duration_frames
         
-    # Build seamless loop connection between final cut and opening cut
-    first_vo = script_segments[0]["suggested_voiceover"] if script_segments else ""
-    last_vo = script_segments[-1]["suggested_voiceover"] if script_segments else ""
-    loop_design = {
-        "closing_bridge": last_vo.rstrip("."),
-        "opening_hook": first_vo.lstrip("."),
-        "combined_sentence": f"{last_vo.rstrip('.')} {first_vo.lstrip('.')}".strip(),
-        "instruction": "Deliver the final line without a downward terminal pitch. Keep vocal energy suspended so it connects seamlessly back to Cut #1."
-    }
+    # Build seamless loop connection only for short-form reels (<= 90s)
+    loop_design = None
+    if accumulated_time <= 90.0 and script_segments:
+        first_vo = script_segments[0]["suggested_voiceover"]
+        last_vo = script_segments[-1]["suggested_voiceover"]
+        loop_design = {
+            "closing_bridge": last_vo.rstrip("."),
+            "opening_hook": first_vo.lstrip("."),
+            "combined_sentence": f"{last_vo.rstrip('.')} {first_vo.lstrip('.')}".strip(),
+            "instruction": "Deliver the final line without a downward terminal pitch. Keep vocal energy suspended so it connects seamlessly back to Cut #1."
+        }
         
     return {
         "project_title": project_title,
@@ -178,9 +234,53 @@ def generate_cinematic_narrative_script(segments, project_title="Cinematic Reel"
         "total_duration_timecode": sec_to_smpte_timecode(accumulated_time, target_fps),
         "total_frames": accumulated_frames,
         "fps": target_fps,
+        "radio_edit_mode": radio_edit_mode,
+        "episode_brief": episode_brief or {},
         "loop_design": loop_design,
         "segments": script_segments
     }
+
+
+def fit_segments_to_recorded_vo(segments, vo_durations, min_pad=0.35, target_fps=60.0):
+    """
+    Phase 1C (Cut-to-Audio Trim Lock — 1 Single Pass):
+    Snaps each spoken B-roll segment's end_sec / duration_sec to match the actual
+    recorded human voiceover duration (+ min_pad breathing room), clamped to source_duration_sec.
+    """
+    fitted = []
+    acc_time = 0.0
+    for idx, seg in enumerate(segments):
+        s = dict(seg)
+        seq = str(s.get("sequence", idx + 1))
+        act = str(s.get("audio_action") or "").lower()
+        vo_dur = vo_durations.get(seq) or vo_durations.get(int(seq)) if isinstance(vo_durations, dict) else None
+        start_sec = float(s.get("start_sec", 0.0))
+        cur_dur = float(s.get("duration_sec", 2.5))
+        src_dur = float(s.get("source_duration_sec") or 9999.0)
+
+        if vo_dur and act != "spotlight_lcut":
+            desired_dur = round(float(vo_dur) + min_pad, 2)
+            max_avail = max(0.8, src_dur - start_sec) if src_dur < 9000 else desired_dur
+            if desired_dur <= max_avail:
+                new_dur = desired_dur
+                s["vo_overflow_sec"] = 0.0
+            else:
+                new_dur = round(max_avail, 2)
+                s["vo_overflow_sec"] = round(desired_dur - max_avail, 2)
+            s["duration_sec"] = new_dur
+            s["end_sec"] = round(start_sec + new_dur, 2)
+        else:
+            new_dur = cur_dur
+
+        s["timeline_start_sec"] = round(acc_time, 2)
+        s["timeline_end_sec"] = round(acc_time + new_dur, 2)
+        s["record_frame"] = int(round(acc_time * target_fps))
+        s["duration_frames"] = int(round(new_dur * target_fps))
+        s["record_timecode"] = sec_to_smpte_timecode(acc_time, target_fps)
+        s["end_timecode"] = sec_to_smpte_timecode(acc_time + new_dur, target_fps)
+        acc_time += new_dur
+        fitted.append(s)
+    return fitted
 
 def format_narrative_markdown(script_data):
     """
@@ -190,8 +290,17 @@ def format_narrative_markdown(script_data):
     md = []
     md.append(f"# 🎙️ Voiceover Script & Directorial Recording Guide: {script_data['project_title']}")
     md.append(f"**Total Duration**: `{script_data['total_duration_timecode']}` ({script_data['total_duration_sec']}s) | **Target Cuts**: `{script_data['total_segments']}` | **Framerate**: `{script_data['fps']} FPS`\n")
-    md.append("> **Voiceover Director's Note**: Read at a natural, unhurried pace (~130–150 words per minute).")
+    md.append("> **Voiceover Director's Note**: Read at a natural, unhurried pace (~130–138 words per minute).")
     md.append("> Markers with these lines are automatically populated on the DaVinci Resolve timeline (Cyan markers) for zero-guesswork recording in Fairlight.\n")
+
+    brief = script_data.get("episode_brief") or {}
+    if brief.get("purpose") or brief.get("emotions"):
+        md.append("## 🎯 Episode Purpose & Personal Emotions")
+        if brief.get("purpose"):
+            md.append(f"- **Purpose / Why**: {brief['purpose']}")
+        if brief.get("emotions"):
+            md.append(f"- **Emotions & Turning Points**: {brief['emotions']}")
+        md.append("")
     
     loop_info = script_data.get("loop_design")
     if loop_info:
@@ -587,6 +696,7 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
     total_cuts = len(segments)
     total_dur = sum(s.get("duration_sec", 2.0) for s in segments)
     avg_dur = total_dur / max(1, total_cuts)
+    is_long_form = total_dur > 90.0
 
     # 1. Hook Viability (35%)
     c1 = segments[0]
@@ -595,28 +705,42 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
     c1_desc = (c1.get("visual_description", "") + " " + c1.get("dish_name", "") + " " + c1.get("role", "") + " " + c1.get("headline", "")).lower()
     
     hook_score = c1_score
-    if 1.0 <= c1_dur <= 2.8:
+    if (0.5 <= c1_dur <= 2.8) if is_long_form else (1.0 <= c1_dur <= 2.8):
         hook_score += 5.0
     elif c1_dur > 3.2:
         hook_score -= 8.0
     
-    hook_keywords = ["crunch", "sizzle", "fold", "macro", "cheese", "pull", "fire", "smoke", "pour", "drizzle", "stretch", "crispy", "bite", "hook"]
+    hook_keywords = (
+        ["teaser", "hook", "steam", "night", "sleeper", "mountain", "sunrise", "dome", "roar", "crunch", "sizzle"]
+        if is_long_form else
+        ["crunch", "sizzle", "fold", "macro", "cheese", "pull", "fire", "smoke", "pour", "drizzle", "stretch", "crispy", "bite", "hook"]
+    )
     if any(k in c1_desc for k in hook_keywords):
         hook_score += 5.0
     hook_score = max(30.0, min(100.0, hook_score))
 
-    # 2. Focal Length Diversity (25%)
+    # 2. Focal Length / Shot Diversity (25%)
     focal_counts = {"Macro/ECU": 0, "Close-Up": 0, "Wide": 0, "Medium": 0}
     for s in segments:
-        text = (s.get("visual_description", "") + " " + s.get("role", "") + " " + s.get("dish_name", "") + " " + s.get("headline", "")).lower()
-        if any(k in text for k in ["macro", "extreme close", "undercarriage", "blister", "texture", "bubble", "fold & crunch", "slice lift", "crunch"]):
-            focal_counts["Macro/ECU"] += 1
-        elif any(k in text for k in ["close-up", "cu", "dough stretch", "sauce swirl", "cheese", "slice pull", "evoo", "basil", "caffe", "starter", "primi", "dolce", "oven bake"]):
-            focal_counts["Close-Up"] += 1
-        elif any(k in text for k in ["wide", "storefront", "exterior", "dining hall", "hall", "street", "atmosphere", "ambiance", "booth", "archway"]):
-            focal_counts["Wide"] += 1
+        text = (s.get("visual_description", "") + " " + s.get("role", "") + " " + s.get("dish_name", "") + " " + s.get("headline", "") + " " + s.get("important_info", "")).lower()
+        if is_long_form:
+            if any(k in text for k in ["macro", "steam", "bell", "wheel", "chime", "momo", "pastries", "pastry", "tea", "candle", "washroom", "texture", "flag"]):
+                focal_counts["Macro/ECU"] += 1
+            elif any(k in text for k in ["close-up", "smile", "divya", "adarsha", "guard", "buddha", "altar", "berth", "dinner", "date", "window", "cozy"]):
+                focal_counts["Close-Up"] += 1
+            elif any(k in text for k in ["wide", "exterior", "hall", "valley", "loop", "panorama", "monastery", "temple", "pagoda", "road", "mall", "dome", "sleeper", "aisle", "overlook", "ridge", "tunnel", "gate", "arch", "stupa", "bridge"]):
+                focal_counts["Wide"] += 1
+            else:
+                focal_counts["Medium"] += 1
         else:
-            focal_counts["Medium"] += 1
+            if any(k in text for k in ["macro", "extreme close", "undercarriage", "blister", "texture", "bubble", "fold & crunch", "slice lift", "crunch"]):
+                focal_counts["Macro/ECU"] += 1
+            elif any(k in text for k in ["close-up", "cu", "dough stretch", "sauce swirl", "cheese", "slice pull", "evoo", "basil", "caffe", "starter", "primi", "dolce", "oven bake"]):
+                focal_counts["Close-Up"] += 1
+            elif any(k in text for k in ["wide", "storefront", "exterior", "dining hall", "hall", "street", "atmosphere", "ambiance", "booth", "archway"]):
+                focal_counts["Wide"] += 1
+            else:
+                focal_counts["Medium"] += 1
 
     ecu_ratio = focal_counts["Macro/ECU"] / total_cuts
     cu_ratio = focal_counts["Close-Up"] / total_cuts
@@ -625,12 +749,14 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
 
     distinct_types = sum(1 for v in focal_counts.values() if v > 0)
     focal_score = 55.0 + (distinct_types * 10.0)
-    if (ecu_ratio + cu_ratio) >= 0.40:
+    if (ecu_ratio + cu_ratio) >= (0.25 if is_long_form else 0.40):
         focal_score += 5.0
     if wide_ratio >= 0.15:
         focal_score += 5.0
-    if med_ratio >= 0.80 or cu_ratio >= 0.90:
+    if (not is_long_form) and (med_ratio >= 0.80 or cu_ratio >= 0.90):
         focal_score -= 25.0
+    elif is_long_form and med_ratio >= 0.85:
+        focal_score -= 15.0
     focal_score = max(30.0, min(100.0, focal_score))
 
     # 3. Sensory Foley / Sound Potential (15%)
@@ -655,28 +781,48 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
     # 4. Narrative Arc / Progression (15%)
     roles_text = " ".join((s.get("role", "") + " " + s.get("headline", "") + " " + s.get("dish_name", "")).lower() for s in segments)
     phases_present = 0
-    if any(k in roles_text for k in ["hook", "crunch", "intro", "first look"]):
-        phases_present += 1
-    if any(k in roles_text for k in ["storefront", "entrance", "dining", "vibe", "location", "ambiance", "exterior", "hall", "archway"]):
-        phases_present += 1
-    if any(k in roles_text for k in ["dough", "sauce", "prep", "kitchen", "bake", "oven", "knots", "fire", "craft", "caffe", "starter", "primi"]):
-        phases_present += 1
-    if any(k in roles_text for k in ["hero", "slice", "pull", "climax", "final", "taste", "presentation", "lift"]):
-        phases_present += 1
-    if any(k in roles_text for k in ["loop", "outro", "box", "verdict", "call to action", "sign", "dolce", "cta"]):
-        phases_present += 1
+    if is_long_form:
+        if any(k in roles_text for k in ["teaser", "hook", "intro", "slate"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["bus", "sleeper", "train", "transit", "arrival", "sighting"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["monastery", "temple", "loop", "mall", "pagoda", "bazaar", "pine", "ridge"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["tea", "glenary", "momo", "pastries", "bakery", "dining", "people", "guard"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["dome", "geodome", "anniversary", "outro", "candle", "tease", "climax"]):
+            phases_present += 1
+    else:
+        if any(k in roles_text for k in ["hook", "crunch", "intro", "first look"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["storefront", "entrance", "dining", "vibe", "location", "ambiance", "exterior", "hall", "archway"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["dough", "sauce", "prep", "kitchen", "bake", "oven", "knots", "fire", "craft", "caffe", "starter", "primi"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["hero", "slice", "pull", "climax", "final", "taste", "presentation", "lift"]):
+            phases_present += 1
+        if any(k in roles_text for k in ["loop", "outro", "box", "verdict", "call to action", "sign", "dolce", "cta"]):
+            phases_present += 1
     
     narrative_score = 50.0 + (phases_present * 10.0)
     narrative_score = max(40.0, min(100.0, narrative_score))
 
     # 5. Cut Density & Rhythm (10%)
     density_score = 70.0
-    if 1.2 <= avg_dur <= 2.2:
-        density_score += 20.0
-    elif 2.2 < avg_dur <= 2.8:
-        density_score += 10.0
-    elif avg_dur > 3.5:
-        density_score -= 15.0
+    if is_long_form:
+        if 3.0 <= avg_dur <= 7.0:
+            density_score += 20.0
+        elif 2.0 <= avg_dur < 3.0 or 7.0 < avg_dur <= 9.0:
+            density_score += 10.0
+        elif avg_dur > 11.0:
+            density_score -= 10.0
+    else:
+        if 1.2 <= avg_dur <= 2.2:
+            density_score += 20.0
+        elif 2.2 < avg_dur <= 2.8:
+            density_score += 10.0
+        elif avg_dur > 3.5:
+            density_score -= 15.0
 
     if total_cuts >= 10:
         density_score += 10.0
@@ -739,7 +885,7 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
                 "score": int(round(hook_score)),
                 "weight": 35,
                 "color": "#00E5FF",
-                "detail": f"Cut 01: {c1_dur:.1f}s • Aesthetic {c1_score:.0f}/100 • Blistered cheese & crust crunch anchor"
+                "detail": f"Cut 01: {c1_dur:.1f}s • Aesthetic {c1_score:.0f}/100 • " + ("Fast-cut sensory teaser hook" if is_long_form else "Blistered cheese & crust crunch anchor")
             },
             {
                 "id": "focal",
@@ -766,7 +912,7 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
                 "score": int(round(narrative_score)),
                 "weight": 15,
                 "color": "#A855F7",
-                "detail": f"{phases_present}/5 core story phases present (Hook → Space → Craft → Hero → Loop)"
+                "detail": f"{phases_present}/5 core story phases present " + ("(Teaser → Transit → Explore → People/Food → Payoff)" if is_long_form else "(Hook → Space → Craft → Hero → Loop)")
             },
             {
                 "id": "density",
@@ -781,7 +927,7 @@ def compute_go_no_go_scorecard(segments, total_source_clips=None):
         "directives": {
             "hook": f"Feature {c1_fn} as Cut 01 with zero-delay action start.",
             "pacing": f"Maintain ~{avg_dur:.1f}s average cut tempo to keep visual stimulus ahead of viewer attention span.",
-            "foley": "Duck BGM by -18dB at Cut 01 and Cut 12 to spotlight live acoustic crust crunch & cheese lift.",
+            "foley": "Dynamic multi-mood BGM (-22dB under VO, drop on live L-Cuts) to spotlight real-world atmosphere." if is_long_form else "Duck BGM by -18dB at Cut 01 and Cut 12 to spotlight live acoustic crust crunch & cheese lift.",
             "pickups": "Zero missing angles detected. Full visual and acoustic coverage confirmed."
         }
     }
@@ -1088,7 +1234,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
 
         title = data.get("project_title", project_title or "HeroTake Cinematic Cut")
         total_dur = round(data.get("total_duration_sec", sum(s.get("duration_sec", 2.0) for s in segments)), 2)
-        loop_info = data.get("loop_design", {})
+        loop_info = data.get("loop_design") or {}
         fps = data.get("fps", fps)
         is_clip_selection = not any(s.get("suggested_voiceover") for s in segments)
     else:
@@ -1127,6 +1273,9 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     project_slug = get_project_slug(output_dir, title)
     draft_json_filename = f"{project_slug}_draft_notes.json"
     total_beats = len(segments)
+    import hashlib as _hl_sb
+    _sb_sig = "|".join(f"{s.get('sequence')}:{s.get('filename')}:{s.get('start_sec')}:{s.get('end_sec')}:{s.get('suggested_voiceover','')}" for s in segments)
+    _sb_hash = _hl_sb.sha1(_sb_sig.encode("utf-8")).hexdigest()[:8]
     loop_sentence = loop_info.get("combined_sentence", "")
     
     # Compute or retrieve algorithmic Go / No-Go Pre-Flight Feasibility Scorecard
@@ -1509,15 +1658,15 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         for k in chapter_order
     ])
         
-    phase_badge = "🎬 Phase 1A: Clip Selection" if is_clip_selection else "🎙️ Phase 1B: Teleprompter"
+    phase_badge = "🎬 Phase 1A: Rough Beat List" if is_clip_selection else "🎙️ Phase 1B: Radio-Edit Studio"
     
     if is_clip_selection:
         phase_banner = """
         <div class="phase-banner clip-phase">
           <span class="banner-icon">🎬</span>
           <div class="banner-text">
-            <strong>PHASE 1A: VISUAL CLIP SELECTION REVIEW</strong> &mdash; 
-            Verify and approve your visual shots below. The voiceover script will be synthesized to match these confirmed clips.
+            <strong>PHASE 1A: ROUGH BEAT LIST &amp; L-CUT REVIEW (NO FINE TRIMS YET)</strong> &mdash; 
+            Confirm clip order, skips, alternates, and L-Cuts below. Skip micro-trimming for now &mdash; your Radio-Edit voiceover will lock final video trims in 1 pass.
           </div>
         </div>
         """
@@ -1526,8 +1675,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         <div class="phase-banner prompter-phase">
           <span class="banner-icon">🎙️</span>
           <div class="banner-text">
-            <strong>PHASE 1B: SYNCHRONIZED TELEPROMPTER READY</strong> &mdash; 
-            Voiceover script is locked and 100% in sync with approved clips. Read along during recording.
+            <strong>PHASE 1B: RADIO-EDIT SCRIPT &amp; HUMAN VO STUDIO</strong> &mdash; 
+            Record natural 1.0x human takes in Voiceover Studio and iterate words freely. Once VO is locked, B-roll trims snap to your recorded audio in 1 pass.
           </div>
         </div>
         """
@@ -1557,7 +1706,37 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         </div>
         """
 
-    confirm_btn_html = '<button class="btn-confirm-clips" onclick="confirmClipsAction()">✨ Lock Clips & Synthesize Script ▶</button>' if is_clip_selection else ''
+    confirm_btn_html = '<button class="btn-confirm-clips" onclick="confirmClipsAction()">✨ Lock Beat Order &amp; Open Radio-Edit Script ▶</button>' if is_clip_selection else ''
+
+    episode_brief = (data.get("episode_brief") if isinstance(data, dict) else None) or {}
+    if not episode_brief:
+        brief_file = os.path.join(output_dir, "episode_brief.json")
+        if os.path.exists(brief_file):
+            try:
+                with open(brief_file, "r", encoding="utf-8") as bf:
+                    episode_brief = json.load(bf) or {}
+            except Exception:
+                episode_brief = {}
+    brief_purpose_esc = html_lib.escape(str(episode_brief.get("purpose") or ""))
+    brief_emotions_esc = html_lib.escape(str(episode_brief.get("emotions") or ""))
+    episode_brief_html = f"""
+        <div class="phase-banner" style="flex-direction: column; align-items: stretch; gap: 10px; border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.06);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="color: var(--gold, #fbbf24); font-size: 13px;">🎯 EPISODE PURPOSE &amp; EMOTIONS BRIEF (Feeds Radio-Edit Voiceover)</strong>
+            <span style="font-size: 11px; opacity: 0.78;">Auto-saved &amp; exported in notes.json</span>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <label style="display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:600;">
+              <span>Why This Trip / Episode Purpose</span>
+              <textarea id="ep-purpose-input" rows="3" placeholder="e.g., 6-month anniversary fallback trip after cancelled Kashmir plan, why we chose Darjeeling & the Geodome..." oninput="saveDashboardState()" style="width:100%; resize:vertical; border-radius:8px; padding:8px 10px; border:1px solid var(--card-border); background:var(--surface-inset); color:inherit; font-family:inherit; font-size:12px;">{brief_purpose_esc}</textarea>
+            </label>
+            <label style="display:flex; flex-direction:column; gap:4px; font-size:11.5px; font-weight:600;">
+              <span>Personal Emotions &amp; Turning Points</span>
+              <textarea id="ep-emotions-input" rows="3" placeholder="e.g., Exhausted from city rush, relief on overnight sleeper, Divya's dream of staying in a glass geodome finally coming true..." oninput="saveDashboardState()" style="width:100%; resize:vertical; border-radius:8px; padding:8px 10px; border:1px solid var(--card-border); background:var(--surface-inset); color:inherit; font-family:inherit; font-size:12px;">{brief_emotions_esc}</textarea>
+            </label>
+          </div>
+        </div>
+    """
 
     html_content = f"""<!DOCTYPE html>
 <html lang="en">
@@ -3192,6 +3371,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       <section class="nle-center">
         {scorecard_html}
         {phase_banner}
+        {episode_brief_html}
         {loop_banner_html}
         <div class="cards-grid">
           {''.join(cards_html)}
@@ -3232,7 +3412,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
   <script>
     const totalBeats = {total_beats};
     const reviews = {{}};
-    const STORAGE_KEY = "herotake_state_" + "{clean_title}".toLowerCase().replace(/[^a-z0-9]+/g, '_') + "_{total_beats}_{'clip' if is_clip_selection else 'vo'}";
+    const BUILD_HASH = "{_sb_hash}";
+    const STORAGE_KEY = "herotake_state_" + "{clean_title}".toLowerCase().replace(/[^a-z0-9]+/g, '_') + "_{total_beats}_{_sb_hash}_{'clip' if is_clip_selection else 'vo'}";
     let isHydrating = false;
 
     function saveDashboardState() {{
@@ -3272,8 +3453,15 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           beats[i] = entry;
         }}
       }}
+      const purposeEl = document.getElementById('ep-purpose-input');
+      const emotionsEl = document.getElementById('ep-emotions-input');
       const stateObj = {{
         theme: document.documentElement.getAttribute('data-theme') || 'auto',
+        episode_brief: {{
+          purpose: purposeEl ? purposeEl.value : '',
+          emotions: emotionsEl ? emotionsEl.value : ''
+        }},
+        build_hash: BUILD_HASH,
         beats: beats,
         savedAt: new Date().toISOString()
       }};
@@ -3294,7 +3482,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       }} catch (e) {{}}
       try {{
         if (window.name && window.name.startsWith("HEROTAKE_STATE:")) {{
-          return JSON.parse(window.name.slice("HEROTAKE_STATE:".length));
+          const parsed = JSON.parse(window.name.slice("HEROTAKE_STATE:".length));
+          if (parsed && parsed.build_hash === BUILD_HASH) return parsed;
         }}
       }} catch (e) {{}}
       return null;
@@ -3316,6 +3505,12 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           document.documentElement.setAttribute('data-theme', saved.theme);
           const tbtn = document.getElementById('theme-toggle-btn');
           if (tbtn) tbtn.innerText = saved.theme === 'light' ? '☀️ Light' : '🌙 Dark';
+        }}
+        if (saved.episode_brief) {{
+          const purposeEl = document.getElementById('ep-purpose-input');
+          const emotionsEl = document.getElementById('ep-emotions-input');
+          if (purposeEl && saved.episode_brief.purpose) purposeEl.value = saved.episode_brief.purpose;
+          if (emotionsEl && saved.episode_brief.emotions) emotionsEl.value = saved.episode_brief.emotions;
         }}
         const beats = saved.beats || {{}};
         for (const k in beats) {{
@@ -4277,11 +4472,17 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       }}
       saveDashboardState();
       const updatedTotalDur = Number(updatedSegments.reduce((acc, s) => acc + (parseFloat(s.duration_sec) || 0), 0).toFixed(1));
+      const purposeEl = document.getElementById('ep-purpose-input');
+      const emotionsEl = document.getElementById('ep-emotions-input');
       return {{
         project: "{clean_title}",
         total_cuts: totalBeats,
         active_cuts: updatedSegments.length,
         updated_total_duration_sec: updatedTotalDur,
+        episode_brief: {{
+          purpose: purposeEl ? purposeEl.value.trim() : '',
+          emotions: emotionsEl ? emotionsEl.value.trim() : ''
+        }},
         excluded_seqs: excludedSeqs,
         reviews: reviews,
         updated_segments: updatedSegments,
@@ -4470,6 +4671,7 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
             "visual_description": str(seg.get("visual_description") or ""),
             "location": str(seg.get("location") or ""),
             "bgm_cue": str(seg.get("bgm_cue") or ""),
+            "live_transcript": str(seg.get("live_transcript") or seg.get("transcript") or seg.get("spoken_text") or seg.get("live_dialogue") or "").strip(),
             "tc": f"{tl_start} -> {tl_end}",
             "dur_sec": dur_sec,
             "src_win": f"{seg.get('filename', '')} ({seg.get('start_sec', 0)}s - {seg.get('end_sec', dur_sec)}s)",
@@ -4477,6 +4679,8 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
         })
 
     cues_json = json.dumps(cue_items, ensure_ascii=False)
+    import hashlib as _hl_vo
+    _vo_hash = _hl_vo.sha1(cues_json.encode("utf-8")).hexdigest()[:8]
     esc_title = _html.escape(clean_title)
     esc_slug = _html.escape(project_slug)
 
@@ -4718,7 +4922,7 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
 <body>
   <header>
     <div class="brand-col">
-      <span class="studio-badge">💬 COUPLE TELEPROMPTER</span>
+      <span class="studio-badge">🎙️ RADIO-EDIT STUDIO</span>
       <h1>{esc_title}</h1>
     </div>
     <div class="controls-row">
@@ -4760,7 +4964,7 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
     const PROJECT_SLUG = "{esc_slug}";
     const PROJECT_TITLE = "{esc_title}";
     const ALL_CUES = {cues_json};
-    const STORAGE_KEY = "herotake_vostudio_" + PROJECT_SLUG;
+    const STORAGE_KEY = "herotake_vostudio_" + PROJECT_SLUG + "_{_vo_hash}";
 
     let fontSizePx = null;
     let activeTurnIdx = 0;
@@ -5000,8 +5204,9 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
           if (!showPauses) return;
           const div = document.createElement('div');
           div.className = 'pause-divider' + (cue.mode === 'lcut_banter' ? ' lcut' : '');
+          const liveQuote = cue.live_transcript ? ` — On-Camera: "${{cue.live_transcript}}"` : '';
           const lbl = cue.mode === 'lcut_banter'
-            ? `🎙️ ${{cue.code}} (${{cue.dur_sec}}s) — LIVE CAMERA BANTER (Stay Silent)`
+            ? `🎙️ ${{cue.code}} (${{cue.dur_sec}}s) — LIVE CAMERA COMMENTARY (Keep Live, Bridge Around It)${{liveQuote}}`
             : (cue.mode === 'title_slate' ? `🎬 ${{cue.code}} (${{cue.dur_sec}}s) — OPTION 3 TITLE SLATE` : `🎵 ${{cue.code}} (${{cue.dur_sec}}s) — MUSIC ONLY`);
           div.innerText = lbl;
           track.appendChild(div);
@@ -5019,7 +5224,7 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
           const bubbleHtml = `
             <div class="bubble ${{isDivya ? 'divya' : 'adarsha'}}">
               <div class="bubble-meta">
-                <span><span class="beat-pill">${{cue.code}}</span> &bull; ${{cue.vocal_tone}}</span>
+                <span><span class="beat-pill">${{cue.code}}</span> &bull; ${{cue.vocal_tone}}${{cue.bgm_cue ? ` &bull; 🎵 ${{cue.bgm_cue}}` : ''}}</span>
                 <span>${{cue.dur_sec}}s cut</span>
               </div>
               <textarea class="speech-text" rows="1" style="${{fontSizePx ? `font-size:${{fontSizePx}}px;` : ''}}"></textarea>

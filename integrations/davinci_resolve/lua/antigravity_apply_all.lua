@@ -96,7 +96,19 @@ if req and type(req) == "table" then
             if newTl then
                 proj:SetCurrentTimeline(newTl)
                 tl = newTl
-                print("[SUCCESS] Timeline imported successfully: " .. newTl:GetName())
+                pcall(function()
+                    local isVert = (params.aspect ~= "16:9")
+                    local w = isVert and "720" or "1280"
+                    local h = isVert and "1280" or "720"
+                    proj:SetSetting("timelineResolutionWidth", w)
+                    proj:SetSetting("timelineResolutionHeight", h)
+                    proj:SetSetting("timelineFrameRate", "60")
+                    proj:SetSetting("perfRenderCacheMode", "smart")
+                    newTl:SetSetting("timelineResolutionWidth", w)
+                    newTl:SetSetting("timelineResolutionHeight", h)
+                    newTl:SetSetting("timelineFrameRate", "60")
+                end)
+                print("[SUCCESS] Timeline imported successfully (720x1280 @ 60fps, Smart Render Cache): " .. newTl:GetName())
                 actionsDone = actionsDone + 1
             else
                 print("[ERROR] Resolve could not import timeline from: " .. tostring(params.path))

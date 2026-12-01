@@ -106,8 +106,9 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
 3. **Collaborative Creator Check-in**:
    - Prompt the creator:
      > *"I have audited your raw takes and assembled the visual cut sequence across all beats. You can preview the selected clips and alternates in [storyboard_dashboard.html](file:///<PROJECT_DIR>/storyboard_dashboard.html). Let me know if you approve this sequence or want to swap any clips. Once you confirm the visual cuts, I will synthesize the cinematic voiceover script perfectly synchronized to your approved shots!"*
-4. **Creator Confirms Clips**:
-   - Creator approves the clips (or specifies swaps via `notes.json` / chat).
+4. **Creator Confirms Clips (Updated Cut-List Source of Truth Law)**:
+   - Creator approves the clips (or specifies swaps/trims via `notes.json` / chat).
+   - Once `notes.json` or Breakpoint 1A edits are applied, **ONLY `updated_segments`** carry forward to Phase 1B and Phase 2. Pre-review trims, rejected clips, or replaced takes must never resurface.
 
 ---
 
@@ -137,9 +138,10 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
        - **🌿 Western Ghats**: Ivory Milk (`#F8FAF0`) + Emerald Mint (`#00F59B`)
      * Capture creator's confirmation (preset name, overlap tuck amount, halo blur).
 3. **Voiceover Ingestion & Mandatory Pre-Resolve Human Check**:
-   - Prompt creator to record human voiceover at natural `1.0x` pace reading from `voiceover_studio.html` (`voiceover.wav` / `vo.wav` or per-cut takes). Even when asked to generate the final Resolve edit, NEVER silently substitute AI/TTS voices — ALWAYS verify human VO is ready or ask the creator first.
-4. **Transition to Phase 2 (DaVinci Resolve Assembly)**:
-   - Enforce the selected overlay design across all timeline text elements (titles, hook badges, lower thirds) using:
+   - Prompt creator to record human voiceover at natural `1.0x` pace reading from `voiceover_studio.html` (`voiceover.wav` / `vo.wav` or per-cut takes).
+   - **Permanent Audio Recording Folder**: Auto-discover the latest user voiceover recording from `C:\Users\91947\Documents\Sound Recordings`. Even when asked to generate the final Resolve edit, NEVER silently substitute AI/TTS voices — ALWAYS verify human VO is ready or ask the creator first.
+4. **Post-Voiceover Overlay Generation & Transition to Phase 2**:
+   - **Generate Overlays After Voiceover**: Only after human voiceover is confirmed and the creator's Overlay Selector choice is captured, generate the episode's overlays (`overlays/`) using the selected preset:
      * **Editorial Tuck Overlap**: Line 1 Serif Italic descenders overlapping Line 2 by ~16px (`Line Spacing: 0.780 – 0.820` or Track V2 / V1 dual-layering).
      * **Gaming Café Diffuse Halo Shadow**: Shading Element 2 enabled with white/soft glow (`Softness: 16.0–18.0`, `Glow: 0.65`) + Element 3 ambient drop shadow (`Softness: 12.0`, `Opacity: 0.88`). Zero harsh comic-book outlines.
 
@@ -148,27 +150,32 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
 
 #### 🎬 Phase 2: Post-Voiceover DaVinci Resolve Assembly
 Once the voiceover is confirmed and ingested (`voiceover.wav` / `vo.wav`), the Director assembles the timeline directly into **DaVinci Resolve**:
+- **Work In-Place Mandate**:
+  * Always edit directly in-place on the primary master timeline (e.g. `Banerjeeolis_14Cut_Master`). Never create duplicate working timelines (e.g. `_FusionTitles`) that invalidate the project render cache.
 - **Primary Mode (DaVinci Resolve Studio MCP)**:
   * Connects via live MCP stdio to active DaVinci Resolve Studio.
-  * Automatically creates the project, imports media bins, applies the `Laptop_IrisXe_FastVertical_60fps` preset (`720x1280 @ 60fps`, DNxHR SQ Half proxy), and constructs the timeline with all cuts, overlays, and ducked audio.
-- **Offline Interchange Package (FCPXML 1.10)**:
-  * If DaVinci Resolve is not actively running, automatically compiles the complete interchange package: `project_timeline.fcpxml`, EDL markers (`project_markers.edl`), native subtitles (`.srt`), and transparent alpha overlays in `AI_Projects/<Project_Name>/` for zero-hang `Alt+A` import.
+  * Automatically creates the project, imports media bins, applies the `Laptop_IrisXe_FastVertical_60fps` preset (`720x1280 @ 60fps`, DNxHR SQ Half proxy, **Smart Render Cache enabled**), and constructs the timeline with all cuts, selected overlays, and ducked audio.
+- **Offline Interchange Fallback (STOP & Ask First)**:
+  * If DaVinci Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML generation. **STOP and inform the creator**, and only generate the offline DaVinci Resolve Timeline Package (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, and `overlays/`) in `<PROJECT_DIR>/` after explicit creator confirmation.
 
 #### Execution Architecture for DaVinci Resolve Timeline Assembly:
 1. **Speech Cadence Mapping**:
-   - Ingest `voiceover.wav` onto **Track A1 (Voiceover Spine)**.
+   - Ingest `voiceover.wav` onto **Track A4 (`Master_Dialogue_VO`)** for solo VO, or split individual frame-aligned speaker clips across **Track A4 (`VO_Divya`)** and **Track A5 (`VO_Adarsha`)** with **Track A6 (`VO_Master_Ref`, muted)** for dual-voiceover projects.
    - Analyze spoken word boundaries and natural breath pauses using transcript/VAD timestamps.
 2. **Conforming Visual Cuts to Speech (The A-Roll Spine Law)**:
    - **J-Cuts / Visual Pre-Roll**: The visual cut on **Track V1 (Video)** lands **4 to 6 frames before** the voiceover introduces the next dish or concept, allowing the viewer's eyes to register the subject before the ear hears the name.
    - **Action Sync**: Key sensory action peaks (cheese pull snap, dough toss, oil drizzle sizzle) align precisely with emphasized stressed words (e.g. *"Boom!"*, *"Authentic"*, *"Zero flop"*).
    - **Pacing Calibration**: Conform strictly to the **24.0s – 27.0s Viral Master Standard** (Default target: **26.500s @ 60fps / 1590 frames**), maintaining an ASL of **2.2s – 2.8s**.
-3. **Strict DaVinci Resolve Track Hierarchy**:
+3. **Strict DaVinci Resolve Track Hierarchy (4-Track Solo / 6-Track Dual)**:
    - **Track V2 (Overlays & HUD)**: Kinetic title cards, slate overlays, and lower-thirds placed contiguously matching each cut.
    - **Track V1 (Hero Video Cuts)**: Frame-accurate video takes contiguously assembled without gaps.
    - **Subtitle Track (Subtitles)**: Word-accurate captions perfectly synchronized with the voiceover (`.srt`).
-   - **Track A1 (Voiceover Spine)**: Primary human dialogue narrative anchor (`lane="-1"`).
-   - **Track A2 (Foley & Live Reactions)**: Ambient Foley & live reaction (`lane="-2"`, Tri-Vector aligned: Type 1 Mute $-\infty\text{ dB}$, Type 2 Foley Dip $-15\text{ dB}$, Type 3 Candid Banter $0\text{ dB}$).
-   - **Track A3 (Music Bed)**: Acoustic beat ducked to **$-18\text{ dB}$** under speech (volume ratio $0.30 - 0.35$, `lane="-3"`).
+   - **Track A1 (`Scratch_Audio_Muted`)**: Camera scratch audio (muted $-\infty\text{ dB}$ for Type 1 noise, or Tri-Vector aligned for Type 2 Foley Dip $-15\text{ dB}$ / Type 3 Candid Banter $0\text{ dB}$ L-Cut).
+   - **Track A2 (`Background_Music`)**: Music bed ducked to **$-18\text{ dB}$** under speech, swelling into the loop seam.
+   - **Track A3 (`SFX_Crunch` / Foley)**: Action SFX and ambient Foley cues aligned to first visual frames.
+   - **Track A4 (`Master_Dialogue_VO` or `VO_Divya`)**: Solo voiceover spine, or Divya's dedicated individual trimmed clips frame-aligned.
+   - **Track A5 (`VO_Adarsha`)**: *(Dual VO)* Adarsha's dedicated individual trimmed clips frame-aligned.
+   - **Track A6 (`VO_Master_Ref`)**: *(Dual VO)* Muted safety reference master of full conformed dialogue.
 4. **Loop Seam & Bookmarks**:
    - Place chapter markers at every cut transition.
    - Snap the closing crust bite or action into Cut 1's hook drizzle with a tight 4-frame loop seam.
@@ -315,9 +322,6 @@ Never clutter the primary chat with hundreds of lines of color transformation ma
 2. **Bulk Retention & Performance Auditing**:
    - Delegate to **`herotake-analytics-agent`** when the user provides YouTube Studio CSV exports.
    - Receive back `retention_calibration.json` with tightened cut pacing limits.
-3. **Surroundings-Aware 3D Title & Overlay Generation**:
-   - Delegate to **`herotake-overlay-agent`** for hero opening hooks, viral food-date badges, and bespoke 3D overlays.
-   - Ingests background video frames, performs environmental computer vision analysis (lighting temperature, color harmony, texture matching, negative space, mobile UI safe zones), generates 3D dimensional typography, executes un-premultiplied alpha matting, and ensures the title seamlessly elevates the scene surroundings.
 
 ---
 
@@ -390,6 +394,30 @@ If DaVinci Resolve Studio MCP is not connected:
 - **NEVER silently fall back to the old `Alt+A` / manual FCPXML route.**
 - **STOP and inform the creator** that Resolve Studio MCP is not connected, and **only** use the old `Alt+A` / manual FCPXML import route (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, `overlays/`) **after the creator explicitly confirms**.
 
+
+---
+
+## 📁 Single-Folder Project Architecture & `herotake` CLI Reference
+
+### Single-Folder Project Layout
+- **One Unified Folder (`<PROJECT_DIR>/`)**: Every episode/project keeps all assets in one folder (`Videos/<Channel>/<Project_Name>/` or `Videos/<Project_Name>/`):
+  * **`<PROJECT_DIR>/raw_clips/`**: Strictly original raw camera footage (`VID...mp4`, card dumps) — purge-ready anytime without breaking Resolve links.
+  * **`<PROJECT_DIR>/`**: All AI-generated assets live directly here (`storyboard_dashboard.html`, `voiceover_studio.html`, `narrative_script.md`, `notes.json`, `previews/`, `overlays/`, `temp_keyframes/`, `project_timeline.fcpxml`, `project_markers.edl`, `*.srt`, `Deliveries/`).
+
+### `herotake` CLI Command Reference
+- `herotake doctor` — Check FFmpeg, Intel QSV GPU, and DaVinci Resolve prerequisites.
+- `herotake install` — Deploy skills and subagents into Antigravity and DaVinci Resolve.
+- `herotake demo` — Run 5-second end-to-end synthetic pipeline smoke test.
+- `herotake inspect --dir "<DIR>"` — Triage camera metadata, CFR/VFR, HDR, and sample rates.
+- `herotake extract_keyframes --dir "<DIR>"` (`extract`) — Generate Ultra 96-cell storyboards (`@ 4 FPS`) + acoustic VAD.
+- `herotake analyze --dir "<DIR>"` — Multi-vector audit + Phase 1A Interactive Clip Dashboard (`storyboard_dashboard.html`).
+- `herotake script --dir "<DIR>"` — Synthesize synchronized VO script (`narrative_script.md`) + Teleprompter + `voiceover_studio.html`.
+- `herotake dashboard --dir "<DIR>"` (`review`) — Render or open `storyboard_dashboard.html`.
+- `herotake generate_resolve --dir "<DIR>"` — Generate FCPXML, Fairlight markers, overlays, and `.srt` (only after VO + explicit fallback consent).
+- `herotake conform --output "<DIR>"` — Conform cuts directly into DaVinci Resolve.
+- `herotake diff --dir "<DIR>"` — Audit live timeline edits against directorial plan (`< 2 ms`).
+- `herotake publish --channel <name>` — Generate `youtube_social_package.md` and run Phase 4 dual-platform gate.
+- `herotake audio` (`vault` / `bgm`) — Browse, search, and scan the 7-Pillar Background Music Vault.
 
 ---
 

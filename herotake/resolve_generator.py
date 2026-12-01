@@ -322,41 +322,81 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
             format="r_format"
         )
 
-        # 3-Track Sound Hierarchy on Timeline:
-        # Track A1: Voiceover Spine (lane="-1")
-        # Track A2: Ambient Foley & Live Reaction (lane="-2", attached per clip below)
-        # Track A3: Background Music Bed (lane="-3")
+        # 4-Track (Solo) / 6-Track (Dual) Sound Hierarchy on Timeline:
+        # Track A1 (lane="-1"): Scratch_Audio_Muted (camera scratch audio / Tri-Vector L-Cut)
+        # Track A2 (lane="-2"): Background_Music (ducked to -18dB under speech)
+        # Track A3 (lane="-3"): SFX_Crunch / Foley cues
+        # Track A4 (lane="-4"): Master_Dialogue_VO (solo) or VO_Divya (dual)
+        # Track A5 (lane="-5"): VO_Adarsha (dual, when dual VO stems provided)
+        # Track A6 (lane="-6"): VO_Master_Ref (dual safety reference, muted)
         if idx == 0:
-            vo_p = timeline_cfg.get("vo_path")
-            if vo_p and os.path.exists(vo_p):
-                vo_aid = asset_id_map.get(vo_p)
-                if vo_aid:
-                    ET.SubElement(
-                        clip_elem, "asset-clip",
-                        lane="-1",
-                        ref=vo_aid,
-                        name=os.path.basename(vo_p),
-                        offset=start_time_str,
-                        start="0s",
-                        duration=format_fcpxml_time(total_frames, int_fps),
-                        audioRole="dialogue"
-                    )
             music_p = timeline_cfg.get("music_path")
             if music_p and os.path.exists(music_p):
                 music_aid = asset_id_map.get(music_p)
                 if music_aid:
-                    ET.SubElement(
+                    bgm_elem = ET.SubElement(
                         clip_elem, "asset-clip",
-                        lane="-3",
+                        lane="-2",
                         ref=music_aid,
-                        name=os.path.basename(music_p),
+                        name=f"Background_Music: {os.path.basename(music_p)}",
                         offset=start_time_str,
                         start="0s",
                         duration=format_fcpxml_time(total_frames, int_fps),
                         audioRole="music"
                     )
+                    if timeline_cfg.get("vo_path") or timeline_cfg.get("vo_divya_path"):
+                        ET.SubElement(bgm_elem, "adjust-volume", amount="-18dB")
 
-        # Track A2 (lane="-2"): Live Camera Audio & B-Roll Speech Alignment
+            vo_divya_p = timeline_cfg.get("vo_divya_path")
+            vo_adarsha_p = timeline_cfg.get("vo_adarsha_path")
+            vo_p = timeline_cfg.get("vo_path")
+            if vo_divya_p and os.path.exists(vo_divya_p) and vo_divya_p in asset_id_map:
+                ET.SubElement(
+                    clip_elem, "asset-clip",
+                    lane="-4",
+                    ref=asset_id_map[vo_divya_p],
+                    name=f"VO_Divya: {os.path.basename(vo_divya_p)}",
+                    offset=start_time_str,
+                    start="0s",
+                    duration=format_fcpxml_time(total_frames, int_fps),
+                    audioRole="dialogue"
+                )
+            elif vo_p and os.path.exists(vo_p) and vo_p in asset_id_map:
+                ET.SubElement(
+                    clip_elem, "asset-clip",
+                    lane="-4",
+                    ref=asset_id_map[vo_p],
+                    name=f"Master_Dialogue_VO: {os.path.basename(vo_p)}",
+                    offset=start_time_str,
+                    start="0s",
+                    duration=format_fcpxml_time(total_frames, int_fps),
+                    audioRole="dialogue"
+                )
+            if vo_adarsha_p and os.path.exists(vo_adarsha_p) and vo_adarsha_p in asset_id_map:
+                ET.SubElement(
+                    clip_elem, "asset-clip",
+                    lane="-5",
+                    ref=asset_id_map[vo_adarsha_p],
+                    name=f"VO_Adarsha: {os.path.basename(vo_adarsha_p)}",
+                    offset=start_time_str,
+                    start="0s",
+                    duration=format_fcpxml_time(total_frames, int_fps),
+                    audioRole="dialogue"
+                )
+            if (vo_divya_p or vo_adarsha_p) and vo_p and os.path.exists(vo_p) and vo_p in asset_id_map:
+                ref_elem = ET.SubElement(
+                    clip_elem, "asset-clip",
+                    lane="-6",
+                    ref=asset_id_map[vo_p],
+                    name=f"VO_Master_Ref: {os.path.basename(vo_p)}",
+                    offset=start_time_str,
+                    start="0s",
+                    duration=format_fcpxml_time(total_frames, int_fps),
+                    audioRole="dialogue"
+                )
+                ET.SubElement(ref_elem, "adjust-volume", amount="-96dB")
+
+        # Track A1 (lane="-1"): Scratch_Audio_Muted & Tri-Vector Camera Audio Alignment
         # - Type 3 (Candid Banter / L-Cut): Attach at 0dB (unscripted chemistry featured, studio VO pauses)
         # - Type 2 (Diegetic Foley): Attach at -15dB (atmospheric location realism under VO)
         # - Type 1 (Production Noise): Muted (zero audio attached or volume muted)
@@ -365,10 +405,10 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
         is_lcut_seg = seg.get("is_l_cut_candidate") or seg.get("acoustic_vector", {}).get("is_l_cut_candidate", False) or (seg_action == "spotlight_lcut")
 
         if is_lcut_seg or seg_cat == "candid_reaction":
-            # Type 3: Spotlight L-Cut at 0dB on Track A2
+            # Type 3: Spotlight L-Cut at 0dB on Track A1
             live_a = ET.SubElement(
                 clip_elem, "asset-clip",
-                lane="-2",
+                lane="-1",
                 ref=asset_id,
                 name=f"Live Banter: {os.path.basename(clip_path)}",
                 offset=start_time_str,
@@ -382,13 +422,13 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
                 start=start_time_str,
                 duration=f"1/{int_fps}s",
                 value="🎙️ CANDID BANTER (L-Cut)",
-                note="Feature live camera dialogue (0dB) on Track A2. Studio Voiceover paused."
+                note="Feature live camera dialogue (0dB) on Track A1. Studio Voiceover paused."
             )
         elif seg_action == "foley_texture" or seg_cat == "diegetic_foley":
-            # Type 2: Diegetic Foley dipped to -15dB on Track A2
+            # Type 2: Diegetic Foley dipped to -15dB on Track A1
             live_a = ET.SubElement(
                 clip_elem, "asset-clip",
-                lane="-2",
+                lane="-1",
                 ref=asset_id,
                 name=f"Foley: {os.path.basename(clip_path)}",
                 offset=start_time_str,
@@ -402,7 +442,7 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
                 start=start_time_str,
                 duration=f"1/{int_fps}s",
                 value="🍃 DIEGETIC FOLEY (-15dB)",
-                note="Keep Track A2 at -15dB under Voiceover as environmental atmospheric texture."
+                note="Keep Track A1 at -15dB under Voiceover as environmental atmospheric texture."
             )
         elif seg_action == "mute" or seg_cat == "production_noise":
             # Type 1: Production Noise (Marked to verify muted status)
@@ -411,13 +451,13 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
                 start=start_time_str,
                 duration=f"1/{int_fps}s",
                 value="🔇 MUTE CAMERA MIC",
-                note="Production noise / camera handling chatter. Track A2 muted."
+                note="Production noise / camera handling chatter. Track A1 Scratch_Audio_Muted."
             )
         elif audio_mode in ("preview", "cam_audio", "hybrid"):
-            # Preview mode attaches standard camera audio on Track A2
+            # Preview mode attaches standard camera audio on Track A1
             ET.SubElement(
                 clip_elem, "asset-clip",
-                lane="-2",
+                lane="-1",
                 ref=asset_id,
                 name=f"Cam Audio: {os.path.basename(clip_path)}",
                 offset=start_time_str,

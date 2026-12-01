@@ -306,7 +306,7 @@ def parse_live_edl(edl_path, fps=60.0):
     return clips
 
 def get_active_project_dir():
-    """Finds the active project folder inside AI_Projects."""
+    """Finds the active project folder from status file or ~/Videos."""
     if os.path.exists(STATUS_FILE):
         try:
             with open(STATUS_FILE, "r", encoding="utf-8") as f:
@@ -317,10 +317,10 @@ def get_active_project_dir():
         except Exception:
             pass
 
-    base = str(Path.home() / "Videos" / "AI_Projects")
+    base = str(Path.home() / "Videos")
     if os.path.exists(base):
         for candidate in Path(base).iterdir():
-            if candidate.is_dir():
+            if candidate.is_dir() and (candidate / "directorial_plan.json").exists():
                 return str(candidate)
     return base
 

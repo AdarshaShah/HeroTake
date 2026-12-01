@@ -22,6 +22,105 @@ FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 # SIGNATURE FONT COMBINATIONS & HISTORICAL TAXONOMY
 # ==============================================================================
 
+OVERLAY_SELECTOR_PRESETS = {
+    "everyday_gold": {
+        "name": "Everyday Gold",
+        "line1_color": "#FFFFFF",
+        "line2_color": "#F9D807",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 17.0,
+        "halo_glow": 0.65,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.88,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "arcade_cafe": {
+        "name": "Arcade Cafe",
+        "line1_color": "#FFFFFF",
+        "line2_color": "#F71735",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 18.0,
+        "halo_glow": 0.72,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.90,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "road_trip": {
+        "name": "Road Trip",
+        "line1_color": "#FFF8E7",
+        "line2_color": "#FF7A45",
+        "halo_color": "#FFF8E7",
+        "halo_softness": 16.0,
+        "halo_glow": 0.62,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.88,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "acid_cyber": {
+        "name": "Acid Cyber",
+        "line1_color": "#FFFFFF",
+        "line2_color": "#D4FF00",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 17.0,
+        "halo_glow": 0.65,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.92,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "quiet_luxury": {
+        "name": "Quiet Luxury",
+        "line1_color": "#F4E0A5",
+        "line2_color": "#FFFFFF",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 16.0,
+        "halo_glow": 0.58,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.85,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "chili_bistro": {
+        "name": "Chili Bistro",
+        "line1_color": "#FFFFFF",
+        "line2_color": "#FF3B30",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 17.0,
+        "halo_glow": 0.65,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.88,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "tokyo_cobalt": {
+        "name": "Tokyo Cobalt",
+        "line1_color": "#FFFFFF",
+        "line2_color": "#00E5FF",
+        "halo_color": "#FFFFFF",
+        "halo_softness": 17.0,
+        "halo_glow": 0.65,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.88,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+    "western_ghats": {
+        "name": "Western Ghats",
+        "line1_color": "#F8FAF0",
+        "line2_color": "#00F59B",
+        "halo_color": "#F8FAF0",
+        "halo_softness": 16.0,
+        "halo_glow": 0.62,
+        "shadow_softness": 12.0,
+        "shadow_opacity": 0.88,
+        "line_spacing": 0.80,
+        "tuck_overlap_px": 16,
+    },
+}
+
 FONT_COMBINATIONS = {
     # 1. Dreamer + Engagement (Modern Clean Display + Flowing Romantic Script)
     "dreamer_engagement": {
@@ -1186,8 +1285,9 @@ def generate_project_overlays(
     output_dir,
     aspect="9:16",
     target_fps=60.0,
-    timeline_res="480p",
-    channel="disha"
+    timeline_res="720p",
+    channel="disha",
+    overlay_preset=None
 ):
     """
     Generates dynamic branded kinetic overlays with channel signatures and variant layouts.
@@ -1209,17 +1309,32 @@ def generate_project_overlays(
         canvas_w, canvas_h = (480, 854) if aspect == "9:16" else (854, 480)
     scale = canvas_w / 720.0
     
-    # Load overlay_style preference from directorial_plan.json if present
+    # Load overlay_preset / overlay_style preference from notes.json or directorial_plan.json if present
     plan_style = None
     plan = {}
+    notes_file = os.path.join(output_dir, "notes.json")
+    if not overlay_preset and os.path.exists(notes_file):
+        try:
+            with open(notes_file, "r", encoding="utf-8") as nf:
+                notes_data = json.load(nf)
+                overlay_preset = notes_data.get("overlay_preset") or notes_data.get("overlay_style")
+        except Exception:
+            pass
     plan_file = os.path.join(output_dir, "directorial_plan.json")
     if os.path.exists(plan_file):
         try:
             with open(plan_file, "r", encoding="utf-8") as pf:
                 plan = json.load(pf)
                 plan_style = plan.get("overlay_style")
+                if not overlay_preset:
+                    overlay_preset = plan.get("overlay_preset")
         except Exception:
             pass
+
+    if not overlay_preset:
+        overlay_preset = "chili_bistro" if channel == "chopchop" else "road_trip"
+    preset_key = str(overlay_preset).strip().lower().replace(" ", "_")
+    preset_cfg = OVERLAY_SELECTOR_PRESETS.get(preset_key, OVERLAY_SELECTOR_PRESETS["everyday_gold"])
 
     overlay_entries = []
     accumulated_frames = 0
@@ -1400,7 +1515,7 @@ def generate_project_overlays(
                 center_y_ratio=target_y_ratio,
                 is_light_bg=is_light_bg,
                 tag_badge=tag if tag else None,
-                tag_color=accent_hex,
+                tag_color=preset_cfg.get("line2_color", accent_hex),
                 channel=channel,
                 variant=variant,
                 style=active_style,
@@ -1410,7 +1525,7 @@ def generate_project_overlays(
                 anchor_text=anchor_val,
                 script_text=script_val,
                 subtitle_text=sub_text_val,
-                script_color=script_col_val,
+                script_color=script_col_val or preset_cfg.get("line1_color"),
                 script_font=script_font_val,
                 tilt_degrees=tilt_val,
                 font_combo=font_combo_val

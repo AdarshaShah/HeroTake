@@ -73,6 +73,13 @@ When viewers recommend this channel to their friends, they say:
    - Deliver practical info (washrooms, IRCTC booking, prices, free tea tasting, monkey safety) **casually through lived experience** (*"humne notice kiya..."*), never as a lecture.
 5. **Reflective Takeaway Before the Cliffhanger**:
    - Before the Option 4 Outro Card / Next-Episode hook, land **one genuine, grounded reflection** on how the day changed your mood or slowed time down.
+6. **Crystal-Clear, Instantly Relatable Sentences (Zero Abstract Poetry)**:
+   - Every sentence **must be super clear for the viewer to understand and relate to on the first listen**, and easy for Adarsha & Divya to say naturally on mic.
+   - Avoid overly literary, abstract, or poetic phrasing (e.g. *"Yahan subah darwazon ke paas se guzarti hai"*) in favor of plain, vivid, everyday spoken Hinglish (e.g. *"Yahan ghar ke bilkul darwaze ke paas se subah ki train guzarti hai… poora bazaar aur train ek saath jaagte hain."*).
+7. **Working-Professional Relatability & Honest Transit Stakes (Deep Ranjan Sachan Flavor)**:
+   - Lean into the real-life *"working professionals escaping routine"* identity (rescheduled leaves, cancelled plans, overnight bus/cab fatigue, no car yet) so the arrival feels **earned**, not polished-away.
+   - Keep reactions raw and conversational—like recounting the trip to a friend over chai.
+   - **Quick Style Refreshers**: See [kanishk-gupta-style.md](references/kanishk-gupta-style.md) (quiet atmosphere & non-labeling) and [deep-ranjan-sachan-style.md](references/deep-ranjan-sachan-style.md) (relatable transit stakes & plain spoken Hinglish).
 
 ---
 
@@ -86,7 +93,8 @@ When viewers recommend this channel to their friends, they say:
 - **Timestamp Safe Zone**: Bottom-right corner kept 100% free of text/faces.
 
 ### 2. Audio & Musical Identity
-- **Genre**: Warm Acoustic Indian Indie-Folk (gentle acoustic guitar, bamboo flute, cozy lofi textures, soft percussion).
+- **Base Genre**: Warm Acoustic Indian Indie-Folk (gentle acoustic guitar, bamboo flute, cozy lofi textures, soft percussion).
+- **Dynamic Multi-Mood BGM Switching (Sherry Shroff Flavor)**: Never loop one flat track for an entire vlog. Shift music energy per chapter—*Chill Lo-Fi / Soft Guitar* for night transit, *Warm Cinematic Acoustic Swell* for mountains/monasteries, *Upbeat Indie-Pop Groove* for bazaars/food, and *Nostalgic Piano-Guitar* for emotional payoffs—plus **brief BGM dropouts/deep dips** before major live L-Cuts (steam engines, bells, candid laughter). See [sherry-shroff-bgm-style.md](references/sherry-shroff-bgm-style.md).
 - **Ducking**: Dynamic sidechain ducking to **-22dB to -24dB** whenever dialogue is present; returning to **-12dB** during cinematic B-roll transitions.
 
 ---

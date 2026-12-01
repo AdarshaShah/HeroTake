@@ -29,10 +29,10 @@ FFPROBE_PATH = find_binary("ffprobe")
 
 def get_output_dir(input_dir, output_dir=None):
     """
-    Returns the target project output directory outside the raw video folder.
-    Defaults to ~/Videos/AI_Projects/<project_name> so raw video clips
-    can be deleted safely without destroying timelines, scripts, or analytics.
-    Ensures the Deliveries/ folder is created inside the project archive.
+    Returns the unified single project folder (<Project_Dir>/).
+    Raw camera clips live inside <Project_Dir>/raw_clips/ (purge-ready),
+    while all AI-generated assets (dashboards, scripts, overlays, FCPXML, Deliveries/)
+    live directly in <Project_Dir>/.
     """
     if output_dir:
         out = os.path.abspath(output_dir)
@@ -41,22 +41,35 @@ def get_output_dir(input_dir, output_dir=None):
         return out
 
     input_dir = os.path.abspath(input_dir)
-    norm_name = os.path.basename(os.path.normpath(input_dir))
-    if norm_name.lower() in ("ai_edits", "ai_projects"):
-        os.makedirs(os.path.join(input_dir, "Deliveries"), exist_ok=True)
-        return input_dir
-
-    project_name = norm_name.replace(" ", "_")
-    videos_root = os.path.join(os.path.expanduser("~"), "Videos")
-    if os.path.exists(videos_root):
-        base_archive = os.path.join(videos_root, "AI_Projects")
+    norm_name = os.path.basename(os.path.normpath(input_dir)).lower()
+    if norm_name in ("raw_clips", "raw clips", "ai_edits", "ai_projects"):
+        out = os.path.dirname(input_dir)
     else:
-        base_archive = os.path.join(os.path.dirname(input_dir), "AI_Projects")
+        out = input_dir
 
-    out = os.path.join(base_archive, project_name)
     os.makedirs(out, exist_ok=True)
     os.makedirs(os.path.join(out, "Deliveries"), exist_ok=True)
     return out
+
+
+def organize_raw_clips_dir(project_dir):
+    """
+    Ensures raw camera clips (.mp4/.mov) at the root of <Project_Dir>/ are moved
+    into <Project_Dir>/raw_clips/ so the project root stays clean for AI assets.
+    """
+    project_dir = os.path.abspath(project_dir)
+    raw_dir = os.path.join(project_dir, "raw_clips")
+    os.makedirs(raw_dir, exist_ok=True)
+    for fname in os.listdir(project_dir):
+        fpath = os.path.join(project_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        low = fname.lower()
+        if low.endswith((".mp4", ".mov")) and not low.startswith(("master_", "temp_", "full_preview", ".")):
+            dest = os.path.join(raw_dir, fname)
+            if not os.path.exists(dest):
+                shutil.move(fpath, dest)
+    return raw_dir
 
 # Standard aspect ratio scaling and canvas padding filter (legacy default)
 SCALE_PAD_FILTER = "scale=w=1080:h=1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black"
@@ -107,10 +120,11 @@ def is_qsv_available():
     return _QSV_AVAILABLE
 
 DEFAULT_CONFIG = {
-    "subfolder_name": "AI_Projects",
+    "subfolder_name": "raw_clips",
     "aspect": "9:16",
     "vertical_mode": "blur",
-    "target_resolution": (1080, 1920),  # 9:16 vertical reel standard
+    "target_resolution": (720, 1280),    # 720x1280 @ 60fps Laptop_IrisXe_FastVertical_60fps standard
+    "timeline_res": "720p",
     "sampling_fps": 4.0,                # 4 FPS (250ms cadence) standard for micro-expression capture
     "sample_interval": 0.25,            # 250ms sample interval
     "storybook_density": "ultra",       # 96 cells per page = 24.0s @ 4 FPS
@@ -141,11 +155,11 @@ DEFAULT_CONFIG = {
     "audio_target_lufs": -16,
     "audio_target_tp": -1.5,
     "audio_target_lra": 11,
-    "bgm_ducking_db": -16, # BGM volume ducking level in dB when speech/clip audio is present
+    "bgm_ducking_db": -18, # BGM volume ducking level in dB when speech/clip audio is present
     "default_transition_duration": 0.5, # seconds
     "default_transition_type": "fade",  # Soft, seamless crossfade
-    # Clip Selection & Duration Configuration (YouTube Shorts & Social Retention Standard: 25s - 32s)
-    "target_duration": 30.0,              # Optimal sweet spot for >70% APV & high loop conversion
+    # Clip Selection & Duration Configuration (YouTube Shorts & Social Retention Standard: 24.0s - 27.0s)
+    "target_duration": 26.5,              # Default 26.500s (1590 frames @ 60fps) for >105% APV & loop retention
     "hook_max_duration": 1.8,             # Split Hook Shot 1: Capped at 1.8s to defeat the 2s swipe cliff
     "hook_context_max_duration": 2.2,     # Split Hook Shot 2: Spatial scale reveal
     "min_segment_duration": 1.0,          # Snappy kinetic pacing
