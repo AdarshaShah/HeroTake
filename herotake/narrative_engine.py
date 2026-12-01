@@ -374,9 +374,10 @@ Save this route for your next weekend escape! Which destination should we head t
 def ensure_preview_clips(segments, output_dir):
     """
     Generates fast, browser-compatible trimmed .mp4 video preview clips
-    for all primary cuts and candidate alternate takes, plus a concatenated
-    full sequence preview in output_dir/previews/ so the creator can actively
-    playback and swap shots directly in the interactive HTML dashboard.
+    for all primary cuts and candidate alternate takes, full-source scrubbing
+    proxies (previews/src_<stem>.mp4), plus a concatenated full sequence
+    preview in output_dir/previews/ so the creator can actively scrub, trim,
+    playback, and swap shots directly in the interactive HTML dashboard.
     """
     if not segments:
         return None
@@ -394,14 +395,99 @@ def ensure_preview_clips(segments, output_dir):
 
     import shutil
     import subprocess
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     ffmpeg_bin = FFMPEG_PATH if (FFMPEG_PATH and os.path.exists(FFMPEG_PATH)) else (shutil.which("ffmpeg") or "ffmpeg")
+    ffprobe_cand = os.path.join(os.path.dirname(ffmpeg_bin), "ffprobe.exe" if os.name == "nt" else "ffprobe")
+    ffprobe_bin = ffprobe_cand if os.path.exists(ffprobe_cand) else (shutil.which("ffprobe") or "ffprobe")
+
+    def _probe_duration(src_path):
+        try:
+            res = subprocess.run(
+                [ffprobe_bin, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", src_path],
+                capture_output=True, text=True, timeout=15
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return round(float(res.stdout.strip()), 1)
+        except Exception:
+            pass
+        return None
 
     file_to_path = {}
+    duration_cache = {}
+    unique_sources = {}
     for seg in segments:
         cp = seg.get("clip_path")
         fn = seg.get("filename") or (os.path.basename(cp) if cp else None)
         if fn and cp and os.path.exists(cp):
             file_to_path[fn] = cp
+            unique_sources[fn] = cp
+            if not seg.get("source_duration_sec") and not seg.get("raw_duration_sec"):
+                if cp not in duration_cache:
+                    duration_cache[cp] = _probe_duration(cp)
+                if duration_cache[cp]:
+                    seg["source_duration_sec"] = duration_cache[cp]
+        for alt in (seg.get("alternates") or [])[:2]:
+            afn = alt.get("filename")
+            acp = alt.get("clip_path") or (file_to_path.get(afn) if afn else None)
+            if (not acp or not os.path.exists(acp)) and cp and afn:
+                cand_alt = os.path.join(os.path.dirname(cp), afn)
+                if os.path.exists(cand_alt):
+                    acp = cand_alt
+            if afn and acp and os.path.exists(acp):
+                file_to_path[afn] = acp
+                unique_sources[afn] = acp
+                if not alt.get("source_duration_sec") and not alt.get("raw_duration_sec"):
+                    if acp not in duration_cache:
+                        duration_cache[acp] = _probe_duration(acp)
+                    if duration_cache[acp]:
+                        alt["source_duration_sec"] = duration_cache[acp]
+
+    # 0. Full-Source Browser Scrubbing Proxies (previews/src_<stem>.mp4)
+    src_jobs = []
+    for fn, src_path in sorted(unique_sources.items()):
+        stem = os.path.splitext(fn)[0]
+        src_proxy = os.path.join(previews_dir, f"src_{stem}.mp4")
+        if (not os.path.exists(src_proxy) or os.path.getsize(src_proxy) < 5000) and os.path.exists(src_path):
+            src_jobs.append((src_path, src_proxy))
+
+    def _encode_full_proxy(job):
+        src_path, out_mp4 = job
+        cmd_hw = [
+            ffmpeg_bin, "-y", "-hwaccel", "d3d11va", "-v", "error",
+            "-i", src_path,
+            "-vf", "fps=20,scale=270:480:force_original_aspect_ratio=decrease,pad=270:480:(ow-iw)/2:(oh-ih)/2",
+            "-g", "5", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-pix_fmt", "yuv420p", "-an",
+            out_mp4
+        ]
+        try:
+            res = subprocess.run(cmd_hw)
+            if res.returncode == 0 and os.path.exists(out_mp4) and os.path.getsize(out_mp4) >= 2000:
+                return
+        except Exception:
+            pass
+        cmd_sw = [
+            ffmpeg_bin, "-y", "-v", "error",
+            "-i", src_path,
+            "-vf", "fps=20,scale=270:480:force_original_aspect_ratio=decrease,pad=270:480:(ow-iw)/2:(oh-ih)/2",
+            "-g", "5", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+            "-pix_fmt", "yuv420p", "-an",
+            out_mp4
+        ]
+        try:
+            subprocess.run(cmd_sw, check=True)
+        except Exception:
+            pass
+
+    if src_jobs:
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs = [ex.submit(_encode_full_proxy, j) for j in src_jobs]
+            for fut in as_completed(futs):
+                try:
+                    fut.result()
+                except Exception:
+                    pass
 
     valid_clips = []
     with open(concat_list_path, "w", encoding="utf-8") as cf:
@@ -727,7 +813,7 @@ def render_scorecard_html(sc):
 
     html = f'''
     <!-- Pre-Flight Feasibility Scorecard (Algorithmic Go / No-Go) -->
-    <section class="feasibility-scorecard" id="feasibility-scorecard" style="border-color: {sc['color']}; box-shadow: 0 0 24px {sc['glow']}; background: {sc['bg_gradient']};">
+    <section class="feasibility-scorecard" id="feasibility-scorecard" style="border-color: {sc['color']}; box-shadow: 0 4px 20px {sc['glow']};">
       <div class="sc-header">
         <div class="sc-header-left">
           <div class="sc-badge-title">🎯 PRE-FLIGHT RETENTION FEASIBILITY SCORECARD</div>
@@ -804,6 +890,162 @@ def render_scorecard_html(sc):
     '''
     return html
 
+
+def get_project_slug(output_dir=None, project_title=None):
+    """Returns a filesystem-safe, distinguishing slug for exported drafts and VO files."""
+    import re
+    base = ""
+    if output_dir and os.path.abspath(output_dir) != os.path.abspath("."):
+        base = os.path.basename(os.path.normpath(os.path.abspath(output_dir)))
+    raw = base or project_title or "HeroTake_Project"
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", str(raw)).strip("_")
+    return slug or "HeroTake_Project"
+
+
+def apply_notes_to_segments(segments, notes_path_or_data=None, output_dir=None, fps=60.0, include_rejected=False, already_applied_ts=None):
+    """
+    Applies creator edits from <project_slug>_draft_notes.json or notes.json (trims, alternate swaps, rejections, director notes)
+    to a segment list so all future pipeline stages (rebuilds, voiceover scripts, FCPXML, Resolve)
+    operate strictly on the updated cuts only.
+    Returns (updated_segments, notes_timestamp, changed).
+    """
+    import copy
+    import glob
+
+    notes_data = None
+    if isinstance(notes_path_or_data, dict):
+        notes_data = notes_path_or_data
+    elif isinstance(notes_path_or_data, str) and os.path.exists(notes_path_or_data):
+        try:
+            with open(notes_path_or_data, "r", encoding="utf-8") as nf:
+                notes_data = json.load(nf)
+        except Exception:
+            notes_data = None
+    elif output_dir:
+        draft_matches = sorted(
+            glob.glob(os.path.join(output_dir, "*_draft_notes.json")),
+            key=os.path.getmtime,
+            reverse=True,
+        )
+        candidate = draft_matches[0] if draft_matches else os.path.join(output_dir, "notes.json")
+        if os.path.exists(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as nf:
+                    notes_data = json.load(nf)
+            except Exception:
+                notes_data = None
+
+    if not notes_data or not isinstance(notes_data, dict):
+        return segments, None, False
+
+    notes_ts = notes_data.get("timestamp")
+    if already_applied_ts and notes_ts and already_applied_ts == notes_ts:
+        return segments, notes_ts, False
+
+    raw_reviews = notes_data.get("reviews") or {}
+    rev_map = {}
+    if isinstance(raw_reviews, dict):
+        for k, v in raw_reviews.items():
+            try:
+                rev_map[int(k)] = v
+            except (TypeError, ValueError):
+                pass
+
+    upd_map = {}
+    for item in (notes_data.get("updated_segments") or []):
+        try:
+            s_seq = int(item.get("sequence"))
+            upd_map[s_seq] = item
+        except (TypeError, ValueError):
+            pass
+
+    excluded_seqs = set()
+    for ex in (notes_data.get("excluded_seqs") or []):
+        try:
+            excluded_seqs.add(int(ex))
+        except (TypeError, ValueError):
+            pass
+
+    updated_list = []
+    changed = False
+    cum_sec = 0.0
+
+    for idx, orig_seg in enumerate(segments):
+        seg = copy.deepcopy(orig_seg)
+        orig_seq = int(seg.get("sequence") or (idx + 1))
+        rev = rev_map.get(orig_seq) or {}
+        upd = upd_map.get(orig_seq) or {}
+
+        status = upd.get("status") or rev.get("status")
+        if not include_rejected and (orig_seq in excluded_seqs or status == "rejected"):
+            changed = True
+            continue
+
+        chosen_take = upd.get("chosen_take") or rev.get("chosen_take") or ""
+        new_fname = upd.get("filename") or rev.get("filename") or rev.get("file")
+        is_alt_swap = (status == "swapped") or (isinstance(chosen_take, str) and chosen_take.startswith("alt_"))
+        if is_alt_swap and new_fname and new_fname != seg.get("filename"):
+            seg["original_filename"] = seg.get("filename")
+            seg["filename"] = new_fname
+            chosen_alt = None
+            alts = seg.get("alternates") or []
+            if isinstance(chosen_take, str) and chosen_take.startswith("alt_"):
+                try:
+                    alt_pos = int(chosen_take.split("_", 1)[1]) - 1
+                    if 0 <= alt_pos < len(alts):
+                        chosen_alt = alts[alt_pos]
+                except (ValueError, IndexError):
+                    pass
+            if not chosen_alt:
+                for alt in alts:
+                    if os.path.basename(alt.get("filename", "")) == os.path.basename(new_fname):
+                        chosen_alt = alt
+                        break
+            if chosen_alt:
+                for k_field in ("clip_path", "visual_description", "aesthetic_score", "source_duration_sec", "captured_at", "location", "carrier_or_stay", "resolution", "important_info", "maps_pin"):
+                    if chosen_alt.get(k_field) is not None and chosen_alt.get(k_field) != "":
+                        seg[k_field] = chosen_alt[k_field]
+            elif seg.get("clip_path"):
+                seg["clip_path"] = os.path.join(os.path.dirname(seg["clip_path"]), os.path.basename(new_fname))
+            changed = True
+
+        new_st = upd.get("start_sec") if upd.get("start_sec") is not None else rev.get("start_sec")
+        new_en = upd.get("end_sec") if upd.get("end_sec") is not None else rev.get("end_sec")
+        if new_st is not None and new_en is not None:
+            new_st_f = round(float(new_st), 2)
+            new_en_f = round(float(new_en), 2)
+            new_dur_f = round(max(0.1, new_en_f - new_st_f), 2)
+            if (
+                abs(new_st_f - float(seg.get("start_sec", 0.0))) > 0.01
+                or abs(new_en_f - float(seg.get("end_sec", 0.0))) > 0.01
+            ):
+                changed = True
+            seg["start_sec"] = new_st_f
+            seg["end_sec"] = new_en_f
+            seg["duration_sec"] = new_dur_f
+
+        note_txt = upd.get("director_note") or rev.get("feedback") or rev.get("note") or ""
+        if note_txt:
+            seg["director_note"] = note_txt
+            changed = True
+        if status:
+            seg["review_status"] = status
+
+        new_seq = len(updated_list) + 1
+        if new_seq != orig_seq:
+            seg["source_sequence"] = orig_seq
+        seg["sequence"] = new_seq
+
+        seg_dur = float(seg.get("duration_sec", 0.0))
+        seg["record_timecode"] = sec_to_smpte_timecode(cum_sec, fps=fps)
+        cum_sec += seg_dur
+        seg["end_timecode"] = sec_to_smpte_timecode(cum_sec, fps=fps)
+
+        updated_list.append(seg)
+
+    return updated_list, notes_ts, changed
+
+
 def generate_storyboard_dashboard(data, output_dir, project_title=None, channel="disha", fps=60.0):
     """
     Breakpoint 1 Interactive Storyboard Dashboard:
@@ -856,7 +1098,34 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         loop_info = {}
         is_clip_selection = True
 
+    already_applied_ts = data.get("notes_applied_timestamp") if isinstance(data, dict) else None
+    segments, applied_ts, notes_changed = apply_notes_to_segments(
+        segments, output_dir=output_dir, fps=fps, already_applied_ts=already_applied_ts
+    )
+    if notes_changed and segments is not None:
+        total_dur = round(sum(float(s.get("duration_sec", 2.0)) for s in segments), 2)
+        if isinstance(data, dict):
+            data["segments"] = segments
+            data["total_duration_sec"] = total_dur
+            if applied_ts:
+                data["notes_applied_timestamp"] = applied_ts
+        sel_json_path = os.path.join(output_dir, "selected_segments.json")
+        if os.path.exists(sel_json_path) and applied_ts:
+            try:
+                with open(sel_json_path, "r", encoding="utf-8") as sf:
+                    sel_doc = json.load(sf)
+                if sel_doc.get("notes_applied_timestamp") != applied_ts:
+                    sel_doc["segments"] = segments
+                    sel_doc["total_duration_sec"] = total_dur
+                    sel_doc["notes_applied_timestamp"] = applied_ts
+                    with open(sel_json_path, "w", encoding="utf-8") as sf:
+                        json.dump(sel_doc, sf, indent=2)
+            except Exception:
+                pass
+
     clean_title = title.replace('_', ' ').replace('-', ' ').title()
+    project_slug = get_project_slug(output_dir, title)
+    draft_json_filename = f"{project_slug}_draft_notes.json"
     total_beats = len(segments)
     loop_sentence = loop_info.get("combined_sentence", "")
     
@@ -874,16 +1143,35 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     except Exception as e:
         print(f"[WARN] Failed to generate browser preview clips: {e}")
 
+    import html as html_lib
     barcode_blocks_html = []
     cards_html = []
+    chapter_map = {}
+    chapter_order = []
     
     for idx, seg in enumerate(segments):
         seq = seg.get("sequence", idx + 1)
         role = seg.get("role", f"Beat {seq}")
+        # Derive compact chapter key & label from role prefix (e.g. "🚌 CH1: ...")
+        chap_raw = role.split(":")[0].strip() if ":" in role else role
+        # Collapse "⚡ TEASER 01" -> "⚡ TEASER"
+        import re as _re
+        chap_label = _re.sub(r'\s+\d+$', '', chap_raw).strip()
+        chap_key = _re.sub(r'[^a-z0-9]+', '_', chap_label.lower()).strip('_') or f"part_{seq}"
+        if chap_key not in chapter_map:
+            chapter_map[chap_key] = {"key": chap_key, "label": chap_label, "count": 0, "first_seq": seq}
+            chapter_order.append(chap_key)
+        chapter_map[chap_key]["count"] += 1
+
         fname = seg.get("filename") or os.path.basename(seg.get("clip_path", f"Clip_{seq}.mp4"))
         dur = round(seg.get("duration_sec", 2.0), 2)
-        st_sec = seg.get("start_sec", 0.0)
-        et_sec = seg.get("end_sec", st_sec + dur)
+        st_sec = float(seg.get("start_sec", 0.0))
+        et_sec = float(seg.get("end_sec", st_sec + dur))
+        src_dur = float(seg.get("source_duration_sec") or seg.get("raw_duration_sec") or max(round(et_sec + 5.0, 1), 30.0))
+        if src_dur < et_sec:
+            src_dur = round(et_sec, 1)
+        pct_l = (st_sec / max(0.1, src_dur)) * 100.0
+        pct_w = max(1.0, ((et_sec - st_sec) / max(0.1, src_dur)) * 100.0)
         st_tc = seg.get("record_timecode") or sec_to_smpte_timecode(st_sec, fps)
         et_tc = seg.get("end_timecode") or sec_to_smpte_timecode(et_sec, fps)
         score = float(seg.get("aesthetic_score", 85.0))
@@ -926,34 +1214,17 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
             
         barcode_blocks_html.append(f"""
         <div class="barcode-block" style="width: {pct_width:.1f}%; background-color: {block_color};" 
-             title="B{seq:02d}: {role} ({dur}s)">
+             onclick="jumpToBeat({seq})"
+             title="Jump to B{seq:02d}: {role} ({dur}s)">
              <span class="barcode-label">B{seq:02d}</span>
         </div>
         """)
         
         is_live_banter = "[LIVE CANDID BANTER" in vo_line
         
-        if is_clip_selection or not vo_line:
+        if vo_line and not is_clip_selection:
             script_pane_html = f"""
-            <div class="script-pane">
-              <div class="section-label-row">
-                <span class="section-label">🗣️ SAYS / VOICEOVER PROMPTER</span>
-                <span class="tone-pill status-pending">⏳ Script Pending Clip Confirmation</span>
-              </div>
-              <div class="teleprompter-box script-pending">
-                <div class="pending-inner">
-                  <span class="pending-icon">⏳</span>
-                  <div class="pending-content">
-                    <div class="pending-title">Voiceover narration will be synthesized once this visual cut is confirmed</div>
-                    <div class="pending-sub">Pacing Target: ~{int(max(1, dur * 2.8))} words @ {dur:.1f}s ({role})</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            """
-        else:
-            script_pane_html = f"""
-            <div class="script-pane">
+            <div class="vo-block">
               <div class="section-label-row">
                 <span class="section-label">🗣️ SAYS / VOICEOVER PROMPTER</span>
                 <span class="tone-pill">{vocal_tone} &bull; {cadence}</span>
@@ -963,17 +1234,96 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
               </div>
             </div>
             """
+        else:
+            script_pane_html = ""
+
+        def _infer_captured_at(filename_str):
+            m_vid = _re.search(r'(\d{4})(\d{2})(\d{2})[_]?(\d{2})(\d{2})(\d{2})', str(filename_str or ''))
+            if m_vid:
+                return f"{m_vid.group(1)}-{m_vid.group(2)}-{m_vid.group(3)} {m_vid.group(4)}:{m_vid.group(5)}:{m_vid.group(6)} IST"
+            return ""
+
+        # Location & Important Context Details (Bus / Stay / Venue / Time / Specs / Notes)
+        loc_val = seg.get("location") or seg.get("sub_location") or ""
+        carrier_stay = seg.get("carrier_or_stay") or seg.get("venue") or seg.get("stay_name") or seg.get("bus_name") or ""
+        captured_at = seg.get("captured_at") or _infer_captured_at(fname)
+        extra_info = seg.get("important_info") or seg.get("context_notes") or ""
+        maps_pin = seg.get("maps_pin") or ""
+        res_str = seg.get("resolution") or ""
+        trim_window = f"{st_sec:.1f}s &rarr; {et_sec:.1f}s ({dur}s)"
+
+        detail_items = []
+        if loc_val:
+            detail_items.append(f'<div class="ctx-item"><span class="ctx-key">📍 Location</span><span class="ctx-val">{loc_val}</span></div>')
+        if carrier_stay:
+            detail_items.append(f'<div class="ctx-item"><span class="ctx-key">🚌 / 🏨 Carrier / Stay / Venue</span><span class="ctx-val highlight">{carrier_stay}</span></div>')
+        if captured_at or res_str:
+            meta_txt = " &bull; ".join([x for x in [captured_at, res_str] if x])
+            detail_items.append(f'<div class="ctx-item"><span class="ctx-key">🕒 Captured & Specs</span><span class="ctx-val">{meta_txt} &bull; Trim {trim_window}</span></div>')
+        else:
+            detail_items.append(f'<div class="ctx-item"><span class="ctx-key">⏱️ Trim Window</span><span class="ctx-val">{trim_window}</span></div>')
+        if extra_info:
+            detail_items.append(f'<div class="ctx-item ctx-full"><span class="ctx-key">ℹ️ Key Info</span><span class="ctx-val">{extra_info}</span></div>')
+        if maps_pin:
+            detail_items.append(f'<div class="ctx-item ctx-full"><span class="ctx-key">🗺️ Map Pin</span><a href="{maps_pin}" target="_blank" class="ctx-link">Open GPS Location &nearr;</a></div>')
+
+        context_details_html = f"""
+        <div class="context-details-box">
+          <div class="section-label" style="margin-bottom: 6px;">📍 LOCATION &amp; IMPORTANT DETAILS</div>
+          <div class="context-grid" id="ctx-grid-{seq}">
+            {''.join(detail_items)}
+          </div>
+        </div>
+        """
 
         # Build Full-Card Carousel for Primary Cut + Alternate Takes
         beat_slides_html = []
         tabs_html = [f'<button type="button" class="take-tab-btn active" id="tab-btn-{seq}-0" onclick="switchTakeCard({seq}, 0)">★ Primary Cut ({dur}s)</button>']
         alt_chips_html = []
 
-        preview_rel = f"previews/cut_{seq:02d}.mp4"
-        preview_abs = os.path.join(output_dir, preview_rel)
-        slide_0_video = f'<video src="{preview_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(preview_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{fname}</div><div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div></div></div>'
+        src_stem = os.path.splitext(fname)[0]
+        full_src_rel = f"previews/src_{src_stem}.mp4"
+        full_src_abs = os.path.join(output_dir, full_src_rel)
+        has_full_src = os.path.exists(full_src_abs)
 
-        # Build Full Cards for Alternate Takes
+        preview_rel = full_src_rel if has_full_src else f"previews/cut_{seq:02d}.mp4"
+        preview_abs = os.path.join(output_dir, preview_rel)
+        cut_preview_rel = f"previews/cut_{seq:02d}.mp4"
+        cut_preview_exists = os.path.exists(os.path.join(output_dir, cut_preview_rel))
+
+        primary_record = {
+            "take_id": "primary",
+            "filename": fname,
+            "video_src": preview_rel if os.path.exists(preview_abs) else "",
+            "is_full_src": has_full_src,
+            "src": cut_preview_rel if cut_preview_exists else (preview_rel if os.path.exists(preview_abs) else ""),
+            "start_sec": st_sec,
+            "end_sec": et_sec,
+            "duration_sec": dur,
+            "src_dur": src_dur,
+            "aesthetic_score": score,
+            "desc": vis_desc,
+            "location": loc_val,
+            "carrier_or_stay": carrier_stay,
+            "captured_at": captured_at,
+            "resolution": res_str,
+            "important_info": extra_info,
+            "maps_pin": maps_pin
+        }
+
+        slide_0_video = (
+            f'<video id="vid-{seq}" src="{preview_rel}" data-full-src="{"1" if has_full_src else "0"}" '
+            f'data-loop-mode="{"window" if has_full_src else "native"}" '
+            f'controls {"" if has_full_src else "loop"} playsinline preload="metadata" '
+            f'onloadedmetadata="initVideoWindow({seq})" ontimeupdate="enforceVideoWindow({seq})" '
+            f'class="beat-video-player"></video>'
+            if os.path.exists(preview_abs)
+            else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{fname}</div><div class="slate-meta">{dur}s &bull; {score:.0f}/100 Aesthetic</div></div></div>'
+        )
+
+        # Build Side-by-Side Alternate Pane (Option C) directly inside the card
+        side_alt_pane_html = ""
+        alt_records = []
         if alternates and isinstance(alternates, list):
             for alt_idx, a in enumerate(alternates[:2], start=1):
                 afname = a.get("filename", f"Alt_{alt_idx}")
@@ -981,104 +1331,83 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
                 adur = round(float(a.get("duration_sec", dur)), 2)
                 ast = float(a.get("start_sec", 0.0))
                 aet = float(a.get("end_sec", ast + adur))
+                alt_src_dur = float(a.get("source_duration_sec") or a.get("raw_duration_sec") or max(round(aet + 5.0, 1), 30.0))
+                if alt_src_dur < aet:
+                    alt_src_dur = round(aet, 1)
                 alt_rel = f"previews/alt_{seq:02d}_{alt_idx}.mp4"
                 alt_abs = os.path.join(output_dir, alt_rel)
-                alt_st_tc = sec_to_smpte_timecode(ast, fps)
-                alt_et_tc = sec_to_smpte_timecode(aet, fps)
+                alt_stem = os.path.splitext(afname)[0]
+                alt_full_rel = f"previews/src_{alt_stem}.mp4"
+                alt_full_abs = os.path.join(output_dir, alt_full_rel)
+                alt_has_full = os.path.exists(alt_full_abs)
+                alt_main_vid_src = alt_full_rel if alt_has_full else (alt_rel if os.path.exists(alt_abs) else "")
+                alt_side_vid_src = alt_rel if os.path.exists(alt_abs) else (alt_full_rel if alt_has_full else "")
+                adesc = a.get("visual_description") or f"Alternate candidate #{alt_idx} from {afname}"
+                alt_records.append({
+                    "take_id": f"alt_{alt_idx}",
+                    "alt_idx": alt_idx,
+                    "filename": afname,
+                    "src": alt_side_vid_src,
+                    "video_src": alt_main_vid_src,
+                    "is_full_src": alt_has_full,
+                    "start_sec": ast,
+                    "end_sec": aet,
+                    "duration_sec": adur,
+                    "src_dur": alt_src_dur,
+                    "aesthetic_score": ascore,
+                    "desc": adesc,
+                    "location": a.get("location") or loc_val,
+                    "carrier_or_stay": a.get("carrier_or_stay") or a.get("venue") or a.get("stay_name") or carrier_stay,
+                    "captured_at": a.get("captured_at") or _infer_captured_at(afname),
+                    "resolution": a.get("resolution") or res_str,
+                    "important_info": a.get("important_info") or a.get("context_notes") or extra_info,
+                    "maps_pin": a.get("maps_pin") or maps_pin
+                })
 
-                tabs_html.append(f'<button type="button" class="take-tab-btn" id="tab-btn-{seq}-{alt_idx}" onclick="switchTakeCard({seq}, {alt_idx})">🔄 Alt {alt_idx} ({adur}s)</button>')
+        if alt_records:
+            a0 = alt_records[0]
+            alt_tab_btns = ""
+            if len(alt_records) > 1:
+                alt_tab_btns = '<div class="side-alt-tabs">' + ''.join([
+                    f'<button type="button" class="side-alt-tab {"active" if i==0 else ""}" id="side-alt-tab-{seq}-{ar["alt_idx"]}" onclick="switchSideAlt({seq}, {ar["alt_idx"]})">Alt #{ar["alt_idx"]} ({ar["duration_sec"]}s)</button>'
+                    for i, ar in enumerate(alt_records)
+                ]) + '</div>'
 
-                alt_chips_html.append(f"""
-                <div class="alt-row clickable" onclick="switchTakeCard({seq}, {alt_idx})" title="Click to scroll right to Alternate {alt_idx}'s card">
-                  <span class="alt-name-tag">🔄 Alternate #{alt_idx} &bull; {afname}</span>
-                  <span class="alt-score">★ {ascore:.0f}</span>
-                  <span class="alt-dur">{adur}s</span>
-                  <span class="alt-cta">👉 Scroll Right to Card ➔</span>
-                </div>
-                """)
+            alt_vid_html = (
+                f'<video id="side-alt-vid-{seq}" src="{a0["src"]}" controls loop playsinline preload="metadata" class="beat-video-player"></video>'
+                if a0["src"]
+                else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{a0["filename"]}</div><div class="slate-meta">{a0["duration_sec"]}s &bull; ★{a0["aesthetic_score"]:.0f}</div></div></div>'
+            )
 
-                alt_video = f'<video src="{alt_rel}" controls loop playsinline preload="metadata" class="beat-video-player"></video>' if os.path.exists(alt_abs) else f'<div class="slate-thumbnail"><div class="slate-inner"><div class="slate-title">{afname}</div><div class="slate-meta">{adur}s &bull; {ascore:.0f}/100 Aesthetic</div></div></div>'
-
-                # Full Slide Card for Alternate
-                beat_slides_html.append(f"""
-                <div class="beat-card-slide is-alt" id="beat-card-{seq}-{alt_idx}" data-seq="{seq}" data-alt-idx="{alt_idx}" data-file="{afname}">
-                  <div class="card-header alt-header">
-                    <div class="header-left">
-                      <span class="beat-pill border-purple-500/50 text-purple-400 bg-purple-950/30">B{seq:02d} &bull; ALT {alt_idx}</span>
-                      <span class="beat-role">{role} (Candidate Alternate #{alt_idx})</span>
-                      <span class="audio-badge mute">🔇 CAMERA MUTED</span>
-                    </div>
-                    <div class="header-right">
-                      <button type="button" class="btn-return-primary" onclick="switchTakeCard({seq}, 0)">← Return to Primary</button>
-                      <span class="timecode-badge">{alt_st_tc} &rarr; {alt_et_tc} ({adur}s)</span>
-                      <span class="score-badge">&starf; {ascore:.0f}</span>
-                    </div>
-                  </div>
-
-                  <div class="card-body">
-                    <div class="visual-pane">
-                      <div class="video-preview-container">
-                        {alt_video}
-                        <div class="video-badge-overlay alt">🔄 ALT {alt_idx} &bull; {adur}s</div>
-                      </div>
-                      <div class="slide-meta-row">
-                        <span class="slide-file">{afname}</span>
-                        <span class="slide-score">★ {ascore:.0f}/100 Aesthetic</span>
-                      </div>
-                    </div>
-
-                    <div class="script-pane alt-script-pane">
-                      <div class="section-label-row">
-                        <span class="section-label">🎬 ALTERNATE TAKE OVERVIEW</span>
-                        <span class="tone-pill status-pending">⚡ Candidate Option #{alt_idx}</span>
-                      </div>
-                      <div class="teleprompter-box script-pending">
-                        <div class="pending-inner">
-                          <span class="pending-icon">🔄</span>
-                          <div class="pending-content">
-                            <div class="pending-title">{afname} ({adur}s)</div>
-                            <div class="pending-sub">Aesthetic Score: {ascore:.0f} &bull; Window: {ast:.1f}s &rarr; {aet:.1f}s</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div class="swap-action-box" style="margin-top: 16px;">
-                        <button type="button" class="btn-swap-take-full" id="swap-btn-{seq}-{alt_idx}" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
-                          ⇄ Set Alternate {alt_idx} as Active Cut for Beat #{seq}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="card-controls">
-                    <div class="action-buttons">
-                      <button type="button" class="btn btn-swap-cta" onclick="swapToAlternate({seq}, {alt_idx}, '{afname}', {ast}, {aet}, {adur}, {ascore})">
-                        ⇄ Use This Take
-                      </button>
-                      <button type="button" class="btn btn-back-primary" onclick="switchTakeCard({seq}, 0)">
-                        ← Back to Primary Cut
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                """)
-
-        alternates_box_html = ""
-        if alt_chips_html:
-            alternates_box_html = f"""
-            <div class="alternates-box">
-              <div class="alternates-header">🔄 Candidate Alternate Takes (Click to scroll card):</div>
-              <div class="alternates-list">
-                {''.join(alt_chips_html)}
+            side_alt_pane_html = f"""
+            <div class="side-alt-pane" id="side-alt-pane-{seq}" data-active-alt="1">
+              <div class="side-alt-top">
+                <span class="side-alt-title" id="side-alt-title-{seq}">🔄 ALTERNATE TAKE</span>
+                {alt_tab_btns}
               </div>
+              <div class="video-preview-container alt-box" id="side-alt-video-box-{seq}">
+                {alt_vid_html}
+                <div class="video-badge-overlay alt" id="side-alt-badge-{seq}">🔄 ALT #1 &bull; {a0['duration_sec']}s</div>
+              </div>
+              <div class="slide-meta-row">
+                <span class="slide-file" id="side-alt-file-{seq}">{a0['filename']}</span>
+                <span class="slide-score" id="side-alt-score-{seq}">★ {a0['aesthetic_score']:.0f}/100</span>
+              </div>
+              <div class="side-alt-win" id="side-alt-win-{seq}">Window: {a0['start_sec']:.1f}s &rarr; {a0['end_sec']:.1f}s</div>
+              <div class="side-alt-desc" id="side-alt-desc-{seq}">{a0['desc']}</div>
+              <button type="button" class="btn-swap-take-full" id="side-swap-btn-{seq}" onclick="swapCurrentSideAlt({seq})">
+                ⇄ Use Alt #1 as Active Cut
+              </button>
             </div>
             """
 
-        compare_btn_html = f'<button type="button" class="btn btn-compare" onclick="switchTakeCard({seq}, 1)">🔄 Compare Alternate Takes (Scroll Right ➔)</button>' if alt_chips_html else ""
+        primary_data_attr = html_lib.escape(json.dumps(primary_record), quote=True)
+        alts_data_attr = html_lib.escape(json.dumps(alt_records), quote=True)
+        has_side_alt_cls = "has-side-alt" if side_alt_pane_html else ""
 
-        # Primary Slide 0 Full Card
+        # Primary Card (Merged Option B + C Side-by-Side Architecture)
         primary_slide_html = f"""
-        <div class="beat-card-slide" id="beat-card-{seq}-0" data-seq="{seq}" data-role="{role}" data-file="{fname}" data-dur="{dur}" data-score="{score:.0f}">
+        <div class="beat-card-slide" id="beat-card-{seq}-0" data-seq="{seq}" data-chap="{chap_key}" data-role="{html_lib.escape(role, quote=True)}" data-active-take="primary" data-file="{html_lib.escape(fname, quote=True)}" data-orig-primary-file="{html_lib.escape(fname, quote=True)}" data-start="{st_sec:.1f}" data-end="{et_sec:.1f}" data-dur="{dur}" data-orig-start="{st_sec:.1f}" data-orig-end="{et_sec:.1f}" data-orig-dur="{dur}" data-src-dur="{src_dur:.1f}" data-score="{score:.0f}" data-primary="{primary_data_attr}" data-alts="{alts_data_attr}">
           <div class="card-header">
             <div class="header-left">
               <span class="beat-pill {badge_color}">B{seq:02d}</span>
@@ -1092,63 +1421,93 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
             </div>
           </div>
           
-          <div class="card-body">
+          <div class="card-body {has_side_alt_cls}">
             <div class="visual-pane">
-              <div class="video-preview-container">
+              <div class="video-preview-container" id="main-video-wrap-{seq}">
                 {slide_0_video}
-                <div class="video-badge-overlay">★ PRIMARY &bull; {dur}s</div>
+                <div class="video-badge-overlay" id="video-badge-{seq}">★ PRIMARY &bull; {dur}s</div>
               </div>
               <div class="slide-meta-row">
-                <span class="slide-file">{fname}</span>
-                <span class="slide-score">★ {score:.0f}/100 Aesthetic</span>
+                <span class="slide-file" id="main-file-{seq}">{fname}</span>
+                <span class="slide-score" id="main-score-{seq}">★ {score:.0f}/100 Aesthetic</span>
               </div>
             </div>
             
             <div class="script-pane">
               {script_pane_html}
-              <div class="visual-desc" style="margin-top: 14px;">
+              <div class="visual-desc">
                 <div class="section-label">🎬 ON SCREEN</div>
                 <div class="desc-text" id="desc-{seq}">{vis_desc}</div>
               </div>
-              {alternates_box_html}
+              {context_details_html}
+              <div class="trim-slider-box" id="trim-box-{seq}">
+                <div class="trim-header">
+                  <div class="trim-header-left">
+                    <span class="trim-label">✂️ CLIP TRIM RANGE</span>
+                    <span class="trim-readout" id="trim-readout-{seq}">{st_sec:.1f}s &rarr; {et_sec:.1f}s ({dur:.1f}s)</span>
+                  </div>
+                  <div class="trim-btns">
+                    <button type="button" class="trim-mode-btn active" id="trim-mode-{seq}" onclick="togglePlayWindow({seq})" title="Toggle between looping selected window or watching full clip">🔒 Loop Cut</button>
+                    <button type="button" class="trim-reset-btn" id="trim-reset-{seq}" onclick="resetTrim({seq})" title="Reset to saved cut ({st_sec:.1f}s - {et_sec:.1f}s)">↺ Reset ({st_sec:.1f}–{et_sec:.1f}s)</button>
+                  </div>
+                </div>
+                <div class="dual-range-wrap">
+                  <div class="dual-range-track"></div>
+                  <div class="dual-range-fill" id="trim-fill-{seq}" style="left: {pct_l:.2f}%; width: {pct_w:.2f}%;"></div>
+                  <input type="range" id="trim-start-{seq}" class="dual-range-input thumb-start" min="0" max="{src_dur:.1f}" step="0.1" value="{st_sec:.1f}" oninput="onTrimChange({seq}, 'start')" title="Drag to inspect & set Start Time (seconds)" />
+                  <input type="range" id="trim-end-{seq}" class="dual-range-input thumb-end" min="0" max="{src_dur:.1f}" step="0.1" value="{et_sec:.1f}" oninput="onTrimChange({seq}, 'end')" title="Drag to inspect & set End Time (seconds)" />
+                </div>
+                <div class="trim-scale-row">
+                  <span>0.0s</span>
+                  <span class="trim-legend" id="trim-legend-{seq}"><span class="dot-in">● In</span> &nbsp;<span class="dot-out">● Out</span> &bull; Saved: {st_sec:.1f}–{et_sec:.1f}s</span>
+                  <span id="trim-src-max-{seq}">{src_dur:.1f}s</span>
+                </div>
+              </div>
+              <div class="director-note-inline" id="drawer-{seq}">
+                <div class="feedback-header-row">
+                  <span class="feedback-header">📝 DIRECTOR NOTE</span>
+                  <div class="quick-tags-inline">
+                    <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Cut pacing too slow (trim 0.4s)')">⚡ Cut faster</button>
+                    <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Swap with alternate take')">⇄ Swap</button>
+                    <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Loud foley / audio cue')">🔊 Foley</button>
+                    <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Highlight in voiceover')">🎙️ VO Cue</button>
+                  </div>
+                </div>
+                <textarea id="note-{seq}" class="feedback-input compact" oninput="onNoteInput({seq})" placeholder="Add optional director note, info to mention, trim preference..."></textarea>
+              </div>
             </div>
+
+            {side_alt_pane_html}
           </div>
           
           <div class="card-controls">
             <div class="action-buttons">
-              <button type="button" class="btn btn-approve" onclick="toggleApprove({seq})">
+              <button type="button" class="btn btn-approve" id="approve-btn-{seq}" data-default-html="&lt;span class=&quot;btn-icon&quot;&gt;✓&lt;/span&gt; {'Approve Clip' if is_clip_selection else 'Approve Beat'}" data-active-html="&lt;span class=&quot;btn-icon&quot;&gt;✓&lt;/span&gt; {'Approved Clip (Click to Undo)' if is_clip_selection else 'Approved Beat (Click to Undo)'}" onclick="toggleApprove({seq})">
                 <span class="btn-icon">✓</span> {'Approve Clip' if is_clip_selection else 'Approve Beat'}
               </button>
-              <button type="button" class="btn btn-reject" onclick="toggleReject({seq})">
+              <button type="button" class="btn btn-reject" id="reject-btn-{seq}" data-default-html="&lt;span class=&quot;btn-icon&quot;&gt;✕&lt;/span&gt; {'Request Alternate / Trim' if is_clip_selection else 'Request Script Fix'}" data-active-html="&lt;span class=&quot;btn-icon&quot;&gt;✕&lt;/span&gt; {'Alternate / Trim Requested (Click to Undo)' if is_clip_selection else 'Script Fix Requested (Click to Undo)'}" onclick="toggleReject({seq})">
                 <span class="btn-icon">✕</span> {'Request Alternate / Trim' if is_clip_selection else 'Request Script Fix'}
               </button>
-              {compare_btn_html}
-            </div>
-            <div class="feedback-drawer" id="drawer-{seq}" style="display: none;">
-              <div class="feedback-header">Director Note for Cut #{seq}:</div>
-              <div class="quick-tags">
-                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Cut pacing too slow (trim 0.4s)')">⚡ Cut faster</button>
-                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Swap with alternate take')">⇄ Swap take</button>
-                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Audio mismatch / needs louder foley')">🔊 Louder Foley</button>
-                <button type="button" class="tag-btn" onclick="appendTag({seq}, 'Protect face safe-zone from overlay')">👤 Protect face</button>
-              </div>
-              <textarea id="note-{seq}" class="feedback-input" placeholder="Type specific directorial critique (reason + fix)..."></textarea>
             </div>
           </div>
         </div>
         """
 
-        all_slides = [primary_slide_html] + beat_slides_html
-        tabs_bar_html = f'<div class="take-tabs-bar" id="tabs-{seq}">{"".join(tabs_html)}</div>' if len(tabs_html) > 1 else ""
-
         cards_html.append(f"""
-        <div class="beat-card-wrapper" id="beat-wrapper-{seq}">
-          {tabs_bar_html}
+        <div class="beat-card-wrapper" id="beat-wrapper-{seq}" data-seq="{seq}" data-chap="{chap_key}">
           <div class="beat-carousel-track" id="carousel-{seq}">
-            {''.join(all_slides)}
+            {primary_slide_html}
           </div>
         </div>
         """)
+
+    chapters_nav_html = ''.join([
+        f'<button type="button" class="rail-chap-btn" id="rail-chap-{chapter_map[k]["key"]}" onclick="filterByChapter(\'{chapter_map[k]["key"]}\', {chapter_map[k]["first_seq"]})">'
+        f'<span class="rail-chap-name">{chapter_map[k]["label"]}</span>'
+        f'<span class="rail-chap-cnt">{chapter_map[k]["count"]}</span>'
+        f'</button>'
+        for k in chapter_order
+    ])
         
     phase_badge = "🎬 Phase 1A: Clip Selection" if is_clip_selection else "🎙️ Phase 1B: Teleprompter"
     
@@ -1211,7 +1570,17 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       --bg-dark: #0b0d13;
       --card-bg: #141721;
       --card-border: #232938;
+      --surface-header: linear-gradient(180deg, #181d2c 0%, #10141f 100%);
+      --surface-card-hdr: #181d2a;
+      --surface-inset: #0d1018;
+      --surface-controls: #11141e;
+      --surface-subtle: rgba(255, 255, 255, 0.03);
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --track-bg: #1e2433;
+      --footer-bg: rgba(16, 20, 31, 0.95);
+      --text-strong: #ffffff;
       --text-main: #f1f5f9;
+      --text-body: #cbd5e1;
       --text-muted: #94a3b8;
       --accent: #3b82f6;
       --cyan: #00E5FF;
@@ -1220,6 +1589,57 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       --red: #EF4444;
       --purple: #A855F7;
       --amber: #F59E0B;
+      --tag-bg: #1b202e;
+      --tag-border: #2d354a;
+      --thumb-border: #0b0d13;
+    }}
+    @media (prefers-color-scheme: light) {{
+      :root:not([data-theme="dark"]) {{
+        --bg-dark: #f1f5f9;
+        --card-bg: #ffffff;
+        --card-border: #cbd5e1;
+        --surface-header: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+        --surface-card-hdr: #f8fafc;
+        --surface-inset: #f1f5f9;
+        --surface-controls: #f8fafc;
+        --surface-subtle: rgba(15, 23, 42, 0.03);
+        --border-subtle: rgba(15, 23, 42, 0.1);
+        --track-bg: #cbd5e1;
+        --footer-bg: rgba(255, 255, 255, 0.95);
+        --text-strong: #0f172a;
+        --text-main: #0f172a;
+        --text-body: #334155;
+        --text-muted: #64748b;
+        --cyan: #0284c7;
+        --gold: #b45309;
+        --amber: #d97706;
+        --tag-bg: #f1f5f9;
+        --tag-border: #cbd5e1;
+        --thumb-border: #ffffff;
+      }}
+    }}
+    :root[data-theme="light"] {{
+      --bg-dark: #f1f5f9;
+      --card-bg: #ffffff;
+      --card-border: #cbd5e1;
+      --surface-header: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+      --surface-card-hdr: #f8fafc;
+      --surface-inset: #f1f5f9;
+      --surface-controls: #f8fafc;
+      --surface-subtle: rgba(15, 23, 42, 0.03);
+      --border-subtle: rgba(15, 23, 42, 0.1);
+      --track-bg: #cbd5e1;
+      --footer-bg: rgba(255, 255, 255, 0.95);
+      --text-strong: #0f172a;
+      --text-main: #0f172a;
+      --text-body: #334155;
+      --text-muted: #64748b;
+      --cyan: #0284c7;
+      --gold: #b45309;
+      --amber: #d97706;
+      --tag-bg: #f1f5f9;
+      --tag-border: #cbd5e1;
+      --thumb-border: #ffffff;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{
@@ -1230,9 +1650,9 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       line-height: 1.5;
     }}
     .dashboard-header {{
-      background: linear-gradient(180deg, #181d2c 0%, #10141f 100%);
+      background: var(--surface-header);
       border-bottom: 1px solid var(--card-border);
-      padding: 24px 32px 18px 32px;
+      padding: 12px 24px 10px 24px;
       position: sticky;
       top: 0;
       z-index: 100;
@@ -1242,10 +1662,10 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 16px;
+      margin-bottom: 8px;
     }}
     .title-group {{ display: flex; align-items: baseline; gap: 14px; }}
-    .project-title {{ font-size: 24px; font-weight: 800; color: #fff; letter-spacing: -0.5px; }}
+    .project-title {{ font-size: 24px; font-weight: 800; color: var(--text-strong); letter-spacing: -0.5px; }}
     .channel-badge {{
       background: rgba(255, 199, 0, 0.12);
       color: var(--gold);
@@ -1269,7 +1689,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       border-radius: 6px;
     }}
     .barcode-container {{
-      background: #090a0f;
+      background: var(--surface-inset);
       border: 1px solid var(--card-border);
       border-radius: 8px;
       padding: 8px 12px;
@@ -1290,7 +1710,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       border-radius: 4px;
       overflow: hidden;
       gap: 2px;
-      background: #1a1e2b;
+      background: var(--track-bg);
     }}
     .barcode-block {{
       height: 100%;
@@ -1304,10 +1724,222 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .barcode-label {{ font-size: 10px; font-weight: 800; color: #000; text-shadow: 0 0 2px rgba(255,255,255,0.6); }}
     
     .container {{
-      max-width: 1080px;
-      margin: 24px auto;
-      padding: 0 24px;
+      max-width: 1860px;
+      margin: 16px auto;
+      padding: 0 20px;
     }}
+
+    /* 3-Zone NLE Studio Layout (Option B) */
+    .nle-workspace {{
+      display: grid;
+      grid-template-columns: 220px 1fr 290px;
+      gap: 18px;
+      align-items: start;
+    }}
+    @media (max-width: 1520px) {{
+      .nle-workspace {{
+        grid-template-columns: 205px 1fr;
+      }}
+      .nle-right-dock {{
+        grid-column: 1 / -1;
+        position: static !important;
+      }}
+    }}
+    @media (max-width: 980px) {{
+      .nle-workspace {{
+        grid-template-columns: 1fr;
+      }}
+      .nle-left-rail {{
+        position: static !important;
+      }}
+    }}
+    .nle-left-rail, .nle-right-dock {{
+      position: sticky;
+      top: 126px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: calc(100vh - 196px);
+      overflow-y: auto;
+    }}
+    .nle-left-rail::-webkit-scrollbar, .nle-right-dock::-webkit-scrollbar {{
+      width: 5px;
+    }}
+    .nle-left-rail::-webkit-scrollbar-thumb, .nle-right-dock::-webkit-scrollbar-thumb {{
+      background: #262e42;
+      border-radius: 999px;
+    }}
+    .rail-card {{
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .rail-title {{
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      margin-bottom: 2px;
+    }}
+    .rail-filter-btn, .rail-chap-btn {{
+      width: 100%;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-body);
+      padding: 6px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      transition: all 0.15s;
+    }}
+    .rail-filter-btn:hover, .rail-chap-btn:hover {{
+      background: rgba(0, 229, 255, 0.08);
+      border-color: rgba(0, 229, 255, 0.3);
+      color: var(--text-strong);
+    }}
+    .rail-filter-btn.active, .rail-chap-btn.active {{
+      background: rgba(0, 229, 255, 0.14);
+      border-color: var(--cyan);
+      color: var(--cyan);
+      font-weight: 700;
+    }}
+    .rail-chap-name {{
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 155px;
+    }}
+    .rail-chap-cnt {{
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      background: var(--surface-inset);
+      padding: 1px 6px;
+      border-radius: 999px;
+      color: var(--text-muted);
+      border: 1px solid var(--card-border);
+    }}
+    .nle-center {{ min-width: 0; }}
+    .beat-card-wrapper.jump-highlight .beat-card-slide {{
+      box-shadow: 0 0 0 2px var(--cyan), 0 0 24px rgba(0, 229, 255, 0.35);
+    }}
+
+    /* Side-by-Side Primary + Alternate Card Grid (Option C) */
+    .card-body.has-side-alt {{
+      grid-template-columns: 280px 1fr 250px;
+    }}
+    .visual-pane {{ grid-column: 1; grid-row: 1; }}
+    .script-pane {{ grid-column: 2; grid-row: 1; }}
+    .side-alt-pane {{
+      grid-column: 3;
+      grid-row: 1;
+      background: rgba(168, 85, 247, 0.04);
+      border: 1px solid rgba(168, 85, 247, 0.25);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    @media (max-width: 1220px) {{
+      .card-body.has-side-alt {{
+        grid-template-columns: 270px 1fr;
+      }}
+      .side-alt-pane {{
+        grid-column: 1 / -1;
+        grid-row: 2;
+      }}
+    }}
+    @media (max-width: 820px) {{
+      .visual-pane, .script-pane, .side-alt-pane {{
+        grid-column: 1 !important;
+        grid-row: auto !important;
+      }}
+    }}
+    .side-alt-pane.swapped-active {{
+      background: rgba(16, 185, 129, 0.07);
+      border-color: rgba(16, 185, 129, 0.55);
+    }}
+    .side-alt-top {{
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }}
+    .side-alt-title {{
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--purple);
+      letter-spacing: 0.6px;
+    }}
+    .side-alt-tabs {{
+      display: flex;
+      gap: 4px;
+    }}
+    .side-alt-tab {{
+      flex: 1;
+      background: var(--surface-inset);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+    }}
+    .side-alt-tab.active {{
+      background: rgba(168, 85, 247, 0.2);
+      border-color: var(--purple);
+      color: var(--text-strong);
+    }}
+    .video-preview-container.alt-box {{
+      max-height: 290px;
+    }}
+    .side-alt-win {{
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+      color: var(--cyan);
+    }}
+    .side-alt-desc {{
+      font-size: 11px;
+      color: var(--text-body);
+      line-height: 1.35;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }}
+    .dock-actions {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }}
+    .dock-btn {{
+      width: 100%;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--green);
+      padding: 7px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    .dock-btn:hover {{ background: rgba(16, 185, 129, 0.25); }}
+    .dock-btn.secondary {{
+      background: var(--surface-subtle);
+      border-color: var(--card-border);
+      color: var(--text-body);
+    }}
+    .dock-btn.secondary:hover {{ border-color: var(--cyan); color: var(--text-strong); }}
     
     .phase-banner {{
       display: flex;
@@ -1321,12 +1953,12 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .phase-banner.clip-phase {{
       background: rgba(0, 229, 255, 0.08);
       border: 1px solid rgba(0, 229, 255, 0.3);
-      color: #e0f2fe;
+      color: var(--text-main);
     }}
     .phase-banner.prompter-phase {{
       background: rgba(16, 185, 129, 0.08);
       border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #ecfdf5;
+      color: var(--text-main);
     }}
     .banner-icon {{ font-size: 20px; }}
     
@@ -1338,11 +1970,12 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       margin-bottom: 24px;
     }}
     .loop-banner-title {{ font-size: 13px; font-weight: 800; color: var(--cyan); text-transform: uppercase; margin-bottom: 4px; }}
-    .loop-banner-text {{ font-size: 15px; color: #e2e8f0; font-weight: 600; font-style: italic; }}
+    .loop-banner-text {{ font-size: 15px; color: var(--text-main); font-weight: 600; font-style: italic; }}
     
     .beat-card-wrapper {{
-      margin-bottom: 28px;
+      margin-bottom: 18px;
       position: relative;
+      scroll-margin-top: 155px;
     }}
     .beat-card-slide {{
       min-width: 100%;
@@ -1382,8 +2015,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     
     .card-header {{
-      background: #181d2a;
-      padding: 14px 20px;
+      background: var(--surface-card-hdr);
+      padding: 10px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -1397,7 +2030,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       font-weight: 800;
       border: 1px solid;
     }}
-    .beat-role {{ font-weight: 700; font-size: 15px; color: #fff; }}
+    .beat-role {{ font-weight: 700; font-size: 15px; color: var(--text-strong); }}
     .pi-badge {{
       background: rgba(245, 158, 11, 0.15);
       color: var(--amber);
@@ -1435,11 +2068,11 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .timecode-badge {{
       font-family: ui-monospace, monospace;
       font-size: 12px;
-      background: #0d1017;
+      background: var(--surface-inset);
       padding: 4px 8px;
       border-radius: 4px;
-      color: #cbd5e1;
-      border: 1px solid #1f2533;
+      color: var(--text-body);
+      border: 1px solid var(--card-border);
     }}
     .score-badge {{
       font-size: 12px;
@@ -1453,20 +2086,26 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     
     .card-body {{
       display: grid;
-      grid-template-columns: 320px 1fr;
-      gap: 20px;
-      padding: 18px 20px;
+      grid-template-columns: 280px 1fr;
+      gap: 16px;
+      padding: 12px 16px;
+      align-items: stretch;
     }}
     @media (max-width: 820px) {{
       .card-body {{ grid-template-columns: 1fr; }}
     }}
     
-    .visual-pane {{ display: flex; flex-direction: column; gap: 10px; }}
+    .visual-pane {{
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      height: 100%;
+    }}
     .video-preview-container {{
       position: relative;
       width: 100%;
       aspect-ratio: 9/16;
-      max-height: 440px;
+      max-height: 360px;
       background: #000;
       border-radius: 8px;
       overflow: hidden;
@@ -1474,6 +2113,26 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       display: flex;
       align-items: center;
       justify-content: center;
+    }}
+    .visual-pane .video-preview-container {{
+      max-height: none;
+      aspect-ratio: auto;
+      flex: 1 1 auto;
+      min-height: 380px;
+    }}
+    .visual-pane .beat-video-player {{
+      position: absolute;
+      inset: 0;
+    }}
+    .side-alt-pane .btn-swap-take-full {{
+      margin-top: auto;
+    }}
+    @media (max-width: 820px) {{
+      .visual-pane .video-preview-container {{
+        aspect-ratio: 9/16;
+        max-height: 440px;
+        min-height: 280px;
+      }}
     }}
     .beat-video-player {{
       width: 100%;
@@ -1629,7 +2288,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .slide-file {{
       font-family: monospace;
-      color: #cbd5e1;
+      color: var(--text-body);
       font-weight: 600;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1659,43 +2318,40 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       margin-left: 6px;
     }}
     .full-reel-hero {{
-      background: linear-gradient(135deg, rgba(20, 24, 35, 0.95) 0%, rgba(11, 13, 19, 0.98) 100%);
-      border: 1px solid rgba(0, 229, 255, 0.35);
-      border-radius: 14px;
-      padding: 20px;
-      margin-bottom: 24px;
-      box-shadow: 0 10px 30px rgba(0, 229, 255, 0.08);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
     }}
     .full-reel-header {{
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 16px;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 10px;
     }}
     .full-reel-title {{
-      font-size: 16px;
+      font-size: 13px;
       font-weight: 800;
       color: var(--cyan);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }}
     .full-reel-sub {{
-      font-size: 13px;
+      font-size: 11px;
       color: var(--text-muted);
     }}
     .full-reel-player-box {{
       width: 100%;
-      max-width: 360px;
+      max-width: 260px;
       margin: 0 auto;
       aspect-ratio: 9/16;
       background: #000;
       border-radius: 10px;
       overflow: hidden;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-      border: 1px solid #232938;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--card-border);
     }}
     .hero-video-player {{
       width: 100%;
@@ -1726,7 +2382,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .desc-text {{
       font-size: 13px;
-      color: #cbd5e1;
+      color: var(--text-body);
       line-height: 1.4;
     }}
     
@@ -1756,7 +2412,222 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .alt-score {{ color: var(--gold); }}
     .alt-dur {{ color: var(--text-muted); }}
 
-    .script-pane {{ display: flex; flex-direction: column; justify-content: center; }}
+    .script-pane {{ display: flex; flex-direction: column; justify-content: flex-start; gap: 10px; }}
+    .visual-desc {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }}
+    .context-details-box {{
+      background: rgba(0, 229, 255, 0.04);
+      border: 1px solid rgba(0, 229, 255, 0.22);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }}
+    .context-grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 14px;
+    }}
+    @media (max-width: 680px) {{
+      .context-grid {{ grid-template-columns: 1fr; }}
+    }}
+    .ctx-item {{
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }}
+    .ctx-item.ctx-full {{ grid-column: 1 / -1; }}
+    .ctx-key {{
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }}
+    .ctx-val {{
+      font-size: 12px;
+      color: var(--text-main);
+      font-weight: 500;
+      line-height: 1.3;
+    }}
+    .ctx-val.highlight {{
+      color: var(--gold);
+      font-weight: 700;
+    }}
+    .ctx-link {{
+      font-size: 12px;
+      color: var(--cyan);
+      text-decoration: none;
+      font-weight: 600;
+    }}
+    .ctx-link:hover {{ text-decoration: underline; }}
+    .director-note-inline {{
+      background: var(--surface-subtle);
+      border: 1px dashed var(--tag-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }}
+    .feedback-header-row {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 6px;
+    }}
+    .quick-tags-inline {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }}
+    .feedback-input.compact {{
+      min-height: 40px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }}
+    .trim-slider-box {{
+      background: var(--surface-inset);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-top: 2px;
+    }}
+    .trim-slider-box.modified {{
+      border-color: var(--cyan);
+      background: rgba(0, 229, 255, 0.05);
+    }}
+    .trim-header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+    }}
+    .trim-header-left {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }}
+    .trim-label {{
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--text-muted);
+      letter-spacing: 0.4px;
+    }}
+    .trim-readout {{
+      font-family: ui-monospace, monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--cyan);
+      white-space: nowrap;
+    }}
+    .trim-btns {{ display: flex; align-items: center; gap: 6px; }}
+    .trim-mode-btn {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }}
+    .trim-mode-btn.active {{
+      background: rgba(0, 229, 255, 0.14);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }}
+    .trim-reset-btn {{
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-muted);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }}
+    .trim-reset-btn:hover {{
+      color: var(--text-strong);
+      border-color: var(--cyan);
+    }}
+    .dot-in {{ color: var(--cyan); font-weight: 700; }}
+    .dot-out {{ color: var(--gold); font-weight: 700; }}
+    .dual-range-wrap {{
+      position: relative;
+      height: 22px;
+      display: flex;
+      align-items: center;
+    }}
+    .dual-range-track {{
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background: var(--track-bg);
+      border-radius: 999px;
+    }}
+    .dual-range-fill {{
+      position: absolute;
+      height: 6px;
+      background: linear-gradient(90deg, var(--cyan) 0%, var(--gold) 100%);
+      border-radius: 999px;
+      pointer-events: none;
+    }}
+    .dual-range-input {{
+      position: absolute;
+      left: 0;
+      width: 100%;
+      margin: 0;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+      pointer-events: none;
+      height: 22px;
+    }}
+    .dual-range-input:focus {{ outline: none; }}
+    .dual-range-input::-webkit-slider-thumb {{
+      -webkit-appearance: none;
+      appearance: none;
+      pointer-events: auto;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid var(--thumb-border);
+      cursor: grab;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.45);
+      transition: transform 0.1s;
+    }}
+    .dual-range-input::-webkit-slider-thumb:hover {{ transform: scale(1.18); }}
+    .dual-range-input.thumb-start {{ z-index: 3; }}
+    .dual-range-input.thumb-end {{ z-index: 4; }}
+    .dual-range-input.thumb-start::-webkit-slider-thumb {{ background: var(--cyan); }}
+    .dual-range-input.thumb-end::-webkit-slider-thumb {{ background: var(--gold); }}
+    .dual-range-input::-moz-range-thumb {{
+      pointer-events: auto;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid var(--thumb-border);
+      cursor: grab;
+    }}
+    .dual-range-input.thumb-start::-moz-range-thumb {{ background: var(--cyan); }}
+    .dual-range-input.thumb-end::-moz-range-thumb {{ background: var(--gold); }}
+    .trim-scale-row {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: ui-monospace, monospace;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }}
     .section-label-row {{
       display: flex;
       justify-content: space-between;
@@ -1809,9 +2680,9 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .pending-sub {{ font-size: 12px; color: var(--text-muted); margin-top: 3px; }}
     
     .card-controls {{
-      background: #11141e;
+      background: var(--surface-controls);
       border-top: 1px solid var(--card-border);
-      padding: 12px 20px;
+      padding: 10px 16px;
     }}
     .action-buttons {{ display: flex; gap: 10px; }}
     .btn {{
@@ -1829,22 +2700,106 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .btn-approve {{
       background: rgba(16, 185, 129, 0.12);
       color: #34d399;
-      border-color: rgba(16, 185, 129, 0.3);
+      border-color: rgba(16, 185, 129, 0.35);
     }}
-    .btn-approve:hover {{ background: rgba(16, 185, 129, 0.25); }}
-    .beat-card.approved .btn-approve {{
-      background: var(--green);
+    .btn-approve:hover {{
+      background: rgba(16, 185, 129, 0.25);
+      transform: translateY(-1px);
+    }}
+    .beat-card.approved .btn-approve,
+    .beat-card-wrapper.approved .btn-approve,
+    .beat-card-slide.approved .btn-approve,
+    .btn-approve.selected {{
+      background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+      border-color: rgba(16, 185, 129, 0.9);
       color: #fff;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
     }}
     
     .btn-reject {{
       background: rgba(239, 68, 68, 0.12);
       color: #f87171;
-      border-color: rgba(239, 68, 68, 0.3);
+      border-color: rgba(239, 68, 68, 0.35);
     }}
-    .btn-reject:hover {{ background: rgba(239, 68, 68, 0.25); }}
-    .beat-card.rejected .btn-reject {{
-      background: var(--red);
+    .btn-reject:hover {{
+      background: rgba(239, 68, 68, 0.25);
+      transform: translateY(-1px);
+    }}
+    .beat-card.rejected .btn-reject,
+    .beat-card-wrapper.rejected .btn-reject,
+    .beat-card-slide.rejected .btn-reject,
+    .btn-reject.selected {{
+      background: linear-gradient(90deg, #dc2626 0%, #ef4444 100%);
+      border-color: rgba(239, 68, 68, 0.9);
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(239, 68, 68, 0.35);
+    }}
+    .decision-pill {{
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }}
+    .decision-pill.approved {{
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(16, 185, 129, 0.6);
+      color: #34d399;
+    }}
+    .decision-pill.rejected {{
+      background: rgba(239, 68, 68, 0.22);
+      border: 1px solid rgba(239, 68, 68, 0.6);
+      color: #fca5a5;
+    }}
+    @media (prefers-color-scheme: light) {{
+      :root:not([data-theme="dark"]) .btn-approve {{
+        color: #047857;
+        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(5, 150, 105, 0.4);
+      }}
+      :root:not([data-theme="dark"]) .btn-reject {{
+        color: #b91c1c;
+        background: rgba(239, 68, 68, 0.12);
+        border-color: rgba(220, 38, 38, 0.38);
+      }}
+      :root:not([data-theme="dark"]) .decision-pill.approved {{
+        color: #065f46;
+        background: rgba(16, 185, 129, 0.18);
+      }}
+      :root:not([data-theme="dark"]) .decision-pill.rejected {{
+        color: #991b1b;
+        background: rgba(239, 68, 68, 0.16);
+      }}
+      :root:not([data-theme="dark"]) .beat-card-wrapper.approved .btn-approve,
+      :root:not([data-theme="dark"]) .beat-card-wrapper.rejected .btn-reject,
+      :root:not([data-theme="dark"]) .btn-approve.selected,
+      :root:not([data-theme="dark"]) .btn-reject.selected {{
+        color: #fff;
+      }}
+    }}
+    :root[data-theme="light"] .btn-approve {{
+      color: #047857;
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(5, 150, 105, 0.4);
+    }}
+    :root[data-theme="light"] .btn-reject {{
+      color: #b91c1c;
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(220, 38, 38, 0.38);
+    }}
+    :root[data-theme="light"] .decision-pill.approved {{
+      color: #065f46;
+      background: rgba(16, 185, 129, 0.18);
+    }}
+    :root[data-theme="light"] .decision-pill.rejected {{
+      color: #991b1b;
+      background: rgba(239, 68, 68, 0.16);
+    }}
+    :root[data-theme="light"] .beat-card-wrapper.approved .btn-approve,
+    :root[data-theme="light"] .beat-card-wrapper.rejected .btn-reject,
+    :root[data-theme="light"] .btn-approve.selected,
+    :root[data-theme="light"] .btn-reject.selected {{
       color: #fff;
     }}
     
@@ -1852,23 +2807,23 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .feedback-header {{ font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 8px; }}
     .quick-tags {{ display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }}
     .tag-btn {{
-      background: #1b202e;
-      border: 1px solid #2d354a;
-      color: #cbd5e1;
+      background: var(--tag-bg);
+      border: 1px solid var(--tag-border);
+      color: var(--text-body);
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }}
-    .tag-btn:hover {{ background: #262d40; border-color: var(--accent); }}
+    .tag-btn:hover {{ background: var(--surface-subtle); border-color: var(--accent); color: var(--text-strong); }}
     .feedback-input {{
       width: 100%;
-      background: #090b10;
+      background: var(--surface-inset);
       border: 1px solid var(--card-border);
       border-radius: 6px;
       padding: 10px 12px;
-      color: #fff;
+      color: var(--text-main);
       font-size: 13px;
       font-family: inherit;
       resize: vertical;
@@ -1880,7 +2835,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       bottom: 0;
       left: 0;
       right: 0;
-      background: rgba(16, 20, 31, 0.95);
+      background: var(--footer-bg);
       border-top: 1px solid var(--card-border);
       padding: 14px 32px;
       display: flex;
@@ -1890,14 +2845,14 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       z-index: 100;
     }}
     .counter-group {{ display: flex; gap: 14px; font-size: 13px; font-weight: 700; }}
-    .badge-approved {{ color: #34d399; }}
-    .badge-rejected {{ color: #f87171; }}
+    .badge-approved {{ color: var(--green); }}
+    .badge-rejected {{ color: var(--red); }}
     .badge-total {{ color: var(--text-muted); }}
     .export-group {{ display: flex; gap: 10px; }}
     .btn-copy {{
-      background: #1e2538;
-      border: 1px solid #333d59;
-      color: #fff;
+      background: var(--tag-bg);
+      border: 1px solid var(--tag-border);
+      color: var(--text-main);
       padding: 8px 16px;
       border-radius: 6px;
       font-size: 13px;
@@ -1927,24 +2882,25 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
 
     /* Pre-Flight Feasibility Scorecard Styles */
     .feasibility-scorecard {{
+      background: var(--card-bg);
       border: 1px solid var(--card-border);
       border-radius: 14px;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
       overflow: hidden;
       transition: all 0.3s ease;
     }}
     .sc-header {{
-      background: rgba(14, 17, 26, 0.85);
+      background: var(--surface-card-hdr);
       padding: 12px 20px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid var(--card-border);
     }}
     .sc-badge-title {{
       font-size: 13px;
       font-weight: 800;
-      color: #fff;
+      color: var(--text-strong);
       letter-spacing: 0.5px;
       display: flex;
       align-items: center;
@@ -1956,9 +2912,9 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       margin-top: 2px;
     }}
     .btn-toggle-sc {{
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #cbd5e1;
+      background: var(--surface-subtle);
+      border: 1px solid var(--card-border);
+      color: var(--text-body);
       padding: 5px 12px;
       border-radius: 6px;
       font-size: 11px;
@@ -1967,16 +2923,17 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       transition: background 0.15s;
     }}
     .btn-toggle-sc:hover {{
-      background: rgba(255, 255, 255, 0.12);
-      color: #fff;
+      background: var(--surface-inset);
+      color: var(--text-strong);
+      border-color: var(--cyan);
     }}
     .sc-content {{
-      padding: 20px 24px;
+      padding: 16px 20px;
     }}
     .sc-body-grid {{
       display: grid;
-      grid-template-columns: 280px 1fr;
-      gap: 24px;
+      grid-template-columns: 260px 1fr;
+      gap: 20px;
       align-items: center;
     }}
     @media (max-width: 860px) {{
@@ -1988,30 +2945,30 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       align-items: center;
       text-align: center;
       padding: 14px;
-      background: rgba(0, 0, 0, 0.25);
+      background: var(--surface-inset);
       border-radius: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--card-border);
     }}
     .sc-gauge-circle {{
-      width: 104px;
-      height: 104px;
+      width: 100px;
+      height: 100px;
       border-radius: 50%;
       border: 3px solid;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      margin-bottom: 12px;
-      background: #090b10;
+      margin-bottom: 10px;
+      background: var(--card-bg);
     }}
     .sc-gauge-val {{
-      font-size: 34px;
+      font-size: 32px;
       font-weight: 900;
       line-height: 1;
       letter-spacing: -1px;
     }}
     .sc-gauge-pct {{
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
       opacity: 0.85;
     }}
@@ -2024,7 +2981,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       margin-top: 3px;
     }}
     .sc-verdict-badge {{
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 900;
       padding: 4px 14px;
       border-radius: 999px;
@@ -2035,14 +2992,14 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .sc-verdict-title {{
       font-size: 15px;
       font-weight: 800;
-      color: #fff;
+      color: var(--text-strong);
       margin-bottom: 4px;
     }}
     .sc-verdict-desc {{
       font-size: 12px;
       color: var(--text-muted);
       line-height: 1.4;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }}
     .sc-quick-metrics {{
       display: flex;
@@ -2051,15 +3008,15 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       justify-content: center;
     }}
     .sc-metric-chip {{
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
       font-size: 11px;
       padding: 3px 8px;
       border-radius: 5px;
-      color: #cbd5e1;
+      color: var(--text-body);
     }}
     .sc-metric-chip strong {{
-      color: #fff;
+      color: var(--text-strong);
     }}
     .sc-vectors-column {{
       display: flex;
@@ -2077,7 +3034,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     .sc-vectors-list {{
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 9px;
     }}
     .sc-vector-row {{
       display: flex;
@@ -2100,7 +3057,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .sc-vector-name {{
       font-weight: 700;
-      color: #e2e8f0;
+      color: var(--text-main);
     }}
     .sc-vector-weight {{
       font-size: 10px;
@@ -2117,10 +3074,10 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .sc-bar-bg {{
       height: 7px;
-      background: #141724;
+      background: var(--track-bg);
       border-radius: 4px;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
     }}
     .sc-bar-fill {{
       height: 100%;
@@ -2129,19 +3086,19 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .sc-vector-meta {{
       font-size: 11px;
-      color: #94a3b8;
+      color: var(--text-muted);
     }}
     .sc-directives-strip {{
-      margin-top: 18px;
-      padding-top: 16px;
-      border-top: 1px dashed rgba(255, 255, 255, 0.1);
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--card-border);
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
     }}
     .sc-directive-box {{
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: var(--surface-inset);
+      border: 1px solid var(--card-border);
       border-radius: 8px;
       padding: 10px 12px;
       display: flex;
@@ -2163,11 +3120,11 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     }}
     .sc-directive-text {{
       font-size: 11px;
-      color: #cbd5e1;
+      color: var(--text-body);
       line-height: 1.35;
     }}
     .sc-directive-text code {{
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--tag-bg);
       padding: 1px 4px;
       border-radius: 3px;
       color: var(--gold);
@@ -2190,6 +3147,8 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         <span class="meta-pill">🎬 {total_beats} Cuts</span>
         <span class="meta-pill">📱 9:16 Vertical</span>
         <span class="meta-pill">⚡ {fps:.0f} FPS</span>
+        <button type="button" class="meta-pill" id="theme-toggle-btn" onclick="toggleThemeMode()" style="cursor:pointer; color:var(--text-main);" title="Follows browser Light/Dark theme automatically (Click to cycle)">🌓 Auto Theme</button>
+        <a href="voiceover_studio.html" class="meta-pill" style="text-decoration:none; color:#fbbf24; border-color:rgba(251,191,36,0.45); font-weight:700;" title="Open distraction-free teleprompter &amp; voiceover recording screen">🎙️ Voiceover Studio &nearr;</a>
       </div>
     </div>
     
@@ -2205,18 +3164,52 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
     </div>
   </header>
 
-  <!-- Main Container -->
+  <!-- Main 3-Zone NLE Studio Workspace -->
   <main class="container">
-    {scorecard_html}
+    <div class="nle-workspace">
+      <!-- Zone 1: Left Sticky Chapter & Filter Rail -->
+      <aside class="nle-left-rail">
+        <div class="rail-card">
+          <div class="rail-title">🔍 Filter Status</div>
+          <button type="button" class="rail-filter-btn active" id="flt-all" onclick="filterByStatus('all')"><span>All Cuts</span><span class="rail-chap-cnt" id="cnt-flt-all">{total_beats}</span></button>
+          <button type="button" class="rail-filter-btn" id="flt-approved" onclick="filterByStatus('approved')"><span>🟢 Approved</span><span class="rail-chap-cnt" id="cnt-flt-app">0</span></button>
+          <button type="button" class="rail-filter-btn" id="flt-pending" onclick="filterByStatus('pending')"><span>⏳ Unreviewed</span><span class="rail-chap-cnt" id="cnt-flt-pen">{total_beats}</span></button>
+          <button type="button" class="rail-filter-btn" id="flt-rejected" onclick="filterByStatus('rejected')"><span>🔴 Needs Fix</span><span class="rail-chap-cnt" id="cnt-flt-rej">0</span></button>
+          <button type="button" class="rail-filter-btn" id="flt-swapped" onclick="filterByStatus('swapped')"><span>🔄 Swapped</span><span class="rail-chap-cnt" id="cnt-flt-swp">0</span></button>
+        </div>
 
-    {phase_banner}
-    
-    {full_reel_hero_html}
+        <div class="rail-card">
+          <div class="rail-title">🗂️ Chapters / Acts</div>
+          <button type="button" class="rail-chap-btn active" id="rail-chap-all" onclick="filterByChapter('all', 1)">
+            <span class="rail-chap-name">All Chapters</span>
+            <span class="rail-chap-cnt">{total_beats}</span>
+          </button>
+          {chapters_nav_html}
+        </div>
+      </aside>
 
-    {loop_banner_html}
+      <!-- Zone 2: Center Review Cards -->
+      <section class="nle-center">
+        {scorecard_html}
+        {phase_banner}
+        {loop_banner_html}
+        <div class="cards-grid">
+          {''.join(cards_html)}
+        </div>
+      </section>
 
-    <div class="cards-grid">
-      {''.join(cards_html)}
+      <!-- Zone 3: Right Sticky Master Preview & Quick Dock -->
+      <aside class="nle-right-dock">
+        {full_reel_hero_html if full_reel_hero_html else ''}
+        <div class="rail-card">
+          <div class="rail-title">⚡ Quick Batch Controls</div>
+          <div class="dock-actions">
+            <button type="button" class="dock-btn" onclick="approveAllVisible()">✓ Approve All Visible</button>
+            <button type="button" class="dock-btn secondary" onclick="clearAllFilters()">↺ Show All Chapters</button>
+            <button type="button" class="dock-btn secondary" onclick="clearSavedState()" style="color: var(--red); border-color: rgba(239, 68, 68, 0.3);">🗑️ Reset All Saved Changes</button>
+          </div>
+        </div>
+      </aside>
     </div>
   </main>
 
@@ -2227,10 +3220,11 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       <span class="badge-rejected" id="count-rejected">🔴 0 Needs Fix</span>
       <span class="badge-swapped" id="count-swapped" style="color: #c084fc;">🔄 0 Swapped</span>
       <span class="badge-total" id="count-total">Total: {total_beats} Cuts</span>
+      <span id="save-status-pill" style="font-size: 11px; color: var(--cyan); opacity: 0.85; font-weight: 600;">💾 Auto-save ready</span>
     </div>
     <div class="export-group">
       <button type="button" class="btn-copy" onclick="copyDirectorialNotes()">📋 Copy Notes for Agent</button>
-      <button type="button" class="btn-export" onclick="downloadNotesJson()">💾 Download notes.json</button>
+      <button type="button" class="btn-export" onclick="downloadNotesJson()" title="Downloads {draft_json_filename}">💾 Download Draft JSON ({project_slug})</button>
       {confirm_btn_html}
     </div>
   </footer>
@@ -2238,6 +3232,174 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
   <script>
     const totalBeats = {total_beats};
     const reviews = {{}};
+    const STORAGE_KEY = "herotake_state_" + "{clean_title}".toLowerCase().replace(/[^a-z0-9]+/g, '_') + "_{total_beats}_{'clip' if is_clip_selection else 'vo'}";
+    let isHydrating = false;
+
+    function saveDashboardState() {{
+      if (isHydrating) return;
+      const beats = {{}};
+      for (let i = 1; i <= totalBeats; i++) {{
+        const w = document.getElementById(`beat-wrapper-${{i}}`);
+        const ps = document.getElementById(`beat-card-${{i}}-0`);
+        const vid = document.getElementById(`vid-${{i}}`);
+        const noteEl = document.getElementById(`note-${{i}}`);
+        if (!w || !ps) continue;
+
+        const trimState = getTrimState(i);
+        const noteVal = noteEl ? noteEl.value : '';
+        const loopMode = vid ? (vid.getAttribute('data-loop-mode') || 'window') : 'window';
+        const rev = reviews[i];
+        const activeTake = ps.getAttribute('data-active-take') || 'primary';
+        const status = rev ? rev.status : (w.classList.contains('approved') ? 'approved' : (w.classList.contains('rejected') ? 'rejected' : (w.classList.contains('swapped') ? 'swapped' : null)));
+
+        if (status || activeTake !== 'primary' || noteVal.trim() || (trimState && trimState.trim_modified) || loopMode === 'full') {{
+          const entry = {{
+            status: status || (activeTake !== 'primary' ? 'swapped' : null),
+            note: noteVal,
+            start_sec: trimState ? trimState.start_sec : parseFloat(ps.getAttribute('data-start')),
+            end_sec: trimState ? trimState.end_sec : parseFloat(ps.getAttribute('data-end')),
+            duration_sec: trimState ? trimState.duration_sec : parseFloat(ps.getAttribute('data-dur')),
+            trim_modified: trimState ? trimState.trim_modified : false,
+            loop_mode: loopMode
+          }};
+          if (activeTake !== 'primary') {{
+            const st = getBeatTakeState(i);
+            entry.chosen_take = activeTake;
+            entry.alt_idx = (st && st.swappedFromIdx) ? st.swappedFromIdx : (parseInt(String(activeTake).replace('alt_', ''), 10) || 1);
+            entry.filename = ps.getAttribute('data-file') || (rev ? rev.filename : '');
+            entry.aesthetic_score = parseFloat(ps.getAttribute('data-score') || '80');
+          }}
+          beats[i] = entry;
+        }}
+      }}
+      const stateObj = {{
+        theme: document.documentElement.getAttribute('data-theme') || 'auto',
+        beats: beats,
+        savedAt: new Date().toISOString()
+      }};
+      const raw = JSON.stringify(stateObj);
+      try {{ localStorage.setItem(STORAGE_KEY, raw); }} catch (e) {{}}
+      try {{ window.name = "HEROTAKE_STATE:" + raw; }} catch (e) {{}}
+      const pill = document.getElementById('save-status-pill');
+      if (pill) {{
+        const cnt = Object.keys(beats).length;
+        pill.innerText = cnt > 0 ? `💾 Auto-saved (${{cnt}} modified)` : '💾 Auto-save ready';
+      }}
+    }}
+
+    function loadSavedRawState() {{
+      try {{
+        const ls = localStorage.getItem(STORAGE_KEY);
+        if (ls) return JSON.parse(ls);
+      }} catch (e) {{}}
+      try {{
+        if (window.name && window.name.startsWith("HEROTAKE_STATE:")) {{
+          return JSON.parse(window.name.slice("HEROTAKE_STATE:".length));
+        }}
+      }} catch (e) {{}}
+      return null;
+    }}
+
+    function clearSavedState() {{
+      if (!confirm('Reset all approved/rejected marks, trims, swaps, and director notes back to defaults?')) return;
+      try {{ localStorage.removeItem(STORAGE_KEY); }} catch (e) {{}}
+      try {{ window.name = ''; }} catch (e) {{}}
+      location.reload();
+    }}
+
+    function restoreDashboardState() {{
+      const saved = loadSavedRawState();
+      if (!saved) return;
+      isHydrating = true;
+      try {{
+        if (saved.theme && saved.theme !== 'auto') {{
+          document.documentElement.setAttribute('data-theme', saved.theme);
+          const tbtn = document.getElementById('theme-toggle-btn');
+          if (tbtn) tbtn.innerText = saved.theme === 'light' ? '☀️ Light' : '🌙 Dark';
+        }}
+        const beats = saved.beats || {{}};
+        for (const k in beats) {{
+          const seq = parseInt(k, 10);
+          const b = beats[k];
+          if (!b) continue;
+          const w = document.getElementById(`beat-wrapper-${{seq}}`);
+          const ps = document.getElementById(`beat-card-${{seq}}-0`);
+          const noteEl = document.getElementById(`note-${{seq}}`);
+          if (!w || !ps) continue;
+
+          if (noteEl && typeof b.note === 'string') {{
+            noteEl.value = b.note;
+          }}
+          if ((b.chosen_take && b.chosen_take !== 'primary') || b.status === 'swapped') {{
+            const targetIdx = b.alt_idx || parseInt(String(b.chosen_take || 'alt_1').replace('alt_', ''), 10) || 1;
+            switchSideAlt(seq, targetIdx);
+            swapToAlternate(seq, targetIdx, b.filename, b.start_sec, b.end_sec, b.duration_sec, b.aesthetic_score);
+          }}
+          if (b.trim_modified) {{
+            const stEl = document.getElementById(`trim-start-${{seq}}`);
+            const enEl = document.getElementById(`trim-end-${{seq}}`);
+            if (stEl && enEl && typeof b.start_sec === 'number' && typeof b.end_sec === 'number') {{
+              stEl.value = b.start_sec.toFixed(1);
+              enEl.value = b.end_sec.toFixed(1);
+              onTrimChange(seq, 'start', false);
+            }}
+          }}
+          if (b.loop_mode === 'full') {{
+            const vid = document.getElementById(`vid-${{seq}}`);
+            const mbtn = document.getElementById(`trim-mode-${{seq}}`);
+            if (vid) vid.setAttribute('data-loop-mode', 'full');
+            if (mbtn) {{
+              mbtn.classList.remove('active');
+              mbtn.innerText = '🎞️ Full Clip';
+            }}
+          }}
+          if (b.status === 'approved') {{
+            w.classList.add('approved');
+            ps.classList.add('approved');
+            reviews[seq] = {{
+              seq: seq,
+              role: ps.getAttribute('data-role'),
+              file: ps.getAttribute('data-file'),
+              filename: ps.getAttribute('data-file'),
+              ...(b.chosen_take && b.chosen_take !== 'primary' ? {{ chosen_take: b.chosen_take, alt_idx: b.alt_idx || 1 }} : {{}}),
+              status: 'approved',
+              note: b.note || '',
+              ...(getTrimState(seq) || {{}})
+            }};
+            syncCardDecisionUI(seq);
+          }} else if (b.status === 'rejected') {{
+            w.classList.add('rejected');
+            ps.classList.add('rejected');
+            reviews[seq] = {{
+              seq: seq,
+              role: ps.getAttribute('data-role'),
+              file: ps.getAttribute('data-file'),
+              filename: ps.getAttribute('data-file'),
+              ...(b.chosen_take && b.chosen_take !== 'primary' ? {{ chosen_take: b.chosen_take, alt_idx: b.alt_idx || 1 }} : {{}}),
+              status: 'rejected',
+              note: b.note || '',
+              ...(getTrimState(seq) || {{}})
+            }};
+            syncCardDecisionUI(seq);
+          }} else if ((b.status === 'note' || (b.note && b.note.trim()) || b.trim_modified) && !reviews[seq]) {{
+            reviews[seq] = {{
+              seq: seq,
+              role: ps.getAttribute('data-role'),
+              file: ps.getAttribute('data-file'),
+              status: 'note',
+              note: b.note || '',
+              ...(getTrimState(seq) || {{}})
+            }};
+          }}
+        }}
+        updateCounts();
+        const pill = document.getElementById('save-status-pill');
+        const cnt = Object.keys(beats).length;
+        if (pill && cnt > 0) pill.innerText = `💾 Restored ${{cnt}} saved items`;
+      }} finally {{
+        isHydrating = false;
+      }}
+    }}
 
     function updateCounts() {{
       let app = 0, rej = 0, swap = 0;
@@ -2250,97 +3412,434 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       document.getElementById('count-rejected').innerText = `🔴 ${{rej}} Needs Fix`;
       const swapEl = document.getElementById('count-swapped');
       if (swapEl) swapEl.innerText = `🔄 ${{swap}} Swapped`;
+      applyFilters();
+      saveDashboardState();
     }}
 
-    function switchTakeCard(seq, cardIdx) {{
-      const tabBtns = document.querySelectorAll(`#tabs-${{seq}} .take-tab-btn`);
-      tabBtns.forEach((btn, idx) => {{
-        btn.classList.toggle('active', idx === cardIdx);
+    let activeStatusFilter = 'all';
+    let activeChapFilter = 'all';
+
+    function toggleThemeMode() {{
+      const root = document.documentElement;
+      const btn = document.getElementById('theme-toggle-btn');
+      const cur = root.getAttribute('data-theme') || 'auto';
+      const next = cur === 'auto' ? 'light' : (cur === 'light' ? 'dark' : 'auto');
+      if (next === 'auto') {{
+        root.removeAttribute('data-theme');
+        if (btn) btn.innerText = '🌓 Auto Theme';
+      }} else if (next === 'light') {{
+        root.setAttribute('data-theme', 'light');
+        if (btn) btn.innerText = '☀️ Light';
+      }} else {{
+        root.setAttribute('data-theme', 'dark');
+        if (btn) btn.innerText = '🌙 Dark';
+      }}
+      saveDashboardState();
+    }}
+
+    function scrollToElWithHeaderOffset(el) {{
+      if (!el) return;
+      requestAnimationFrame(() => {{
+        const hdr = document.querySelector('.dashboard-header');
+        const offset = hdr ? Math.ceil(hdr.getBoundingClientRect().height) + 16 : 145;
+        const targetTop = Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset);
+        window.scrollTo({{ top: targetTop, behavior: 'smooth' }});
       }});
-      const targetSlide = document.getElementById(`beat-card-${{seq}}-${{cardIdx}}`);
-      const carousel = document.getElementById(`carousel-${{seq}}`);
-      if (targetSlide) {{
-        targetSlide.scrollIntoView({{ behavior: 'smooth', block: 'nearest', inline: 'start' }});
-        if (carousel) {{
-          const vids = carousel.querySelectorAll('video');
-          vids.forEach((v, idx) => {{
-            if (idx !== cardIdx) v.pause();
-          }});
+    }}
+
+    function jumpToBeat(seq) {{
+      const el = document.getElementById(`beat-wrapper-${{seq}}`);
+      if (!el) return;
+      if (el.style.display === 'none') {{
+        clearAllFilters();
+      }}
+      scrollToElWithHeaderOffset(el);
+      el.classList.add('jump-highlight');
+      setTimeout(() => el.classList.remove('jump-highlight'), 1400);
+    }}
+
+    function applyFilters() {{
+      let appCnt = 0, rejCnt = 0, swpCnt = 0, penCnt = 0;
+      for (let i = 1; i <= totalBeats; i++) {{
+        const w = document.getElementById(`beat-wrapper-${{i}}`);
+        if (!w) continue;
+        const isApp = w.classList.contains('approved');
+        const isRej = w.classList.contains('rejected');
+        const isSwp = w.classList.contains('swapped');
+        if (isApp) appCnt++;
+        if (isRej) rejCnt++;
+        if (isSwp) swpCnt++;
+        if (!isApp && !isRej && !isSwp) penCnt++;
+
+        const chapMatch = (activeChapFilter === 'all') || (w.getAttribute('data-chap') === activeChapFilter);
+        let statusMatch = true;
+        if (activeStatusFilter === 'approved') statusMatch = isApp;
+        else if (activeStatusFilter === 'rejected') statusMatch = isRej;
+        else if (activeStatusFilter === 'swapped') statusMatch = isSwp;
+        else if (activeStatusFilter === 'pending') statusMatch = (!isApp && !isRej && !isSwp);
+
+        w.style.display = (chapMatch && statusMatch) ? 'block' : 'none';
+      }}
+      const setTxt = (id, v) => {{ const e = document.getElementById(id); if (e) e.innerText = v; }};
+      setTxt('cnt-flt-app', appCnt);
+      setTxt('cnt-flt-rej', rejCnt);
+      setTxt('cnt-flt-swp', swpCnt);
+      setTxt('cnt-flt-pen', penCnt);
+    }}
+
+    function filterByStatus(st) {{
+      activeStatusFilter = st;
+      document.querySelectorAll('.rail-filter-btn').forEach(b => b.classList.remove('active'));
+      const btn = document.getElementById(`flt-${{st}}`);
+      if (btn) btn.classList.add('active');
+      applyFilters();
+    }}
+
+    function filterByChapter(chapKey, firstSeq) {{
+      activeChapFilter = chapKey;
+      document.querySelectorAll('.rail-chap-btn').forEach(b => b.classList.remove('active'));
+      const btn = document.getElementById(`rail-chap-${{chapKey}}`);
+      if (btn) btn.classList.add('active');
+      applyFilters();
+      if (chapKey === 'all') {{
+        window.scrollTo({{ top: 0, behavior: 'smooth' }});
+      }} else if (firstSeq) {{
+        const el = document.getElementById(`beat-wrapper-${{firstSeq}}`);
+        if (el) scrollToElWithHeaderOffset(el);
+      }}
+    }}
+
+    function clearAllFilters() {{
+      activeStatusFilter = 'all';
+      activeChapFilter = 'all';
+      document.querySelectorAll('.rail-filter-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.rail-chap-btn').forEach(b => b.classList.remove('active'));
+      const fa = document.getElementById('flt-all'); if (fa) fa.classList.add('active');
+      const ca = document.getElementById('rail-chap-all'); if (ca) ca.classList.add('active');
+      applyFilters();
+    }}
+
+    function approveAllVisible() {{
+      for (let i = 1; i <= totalBeats; i++) {{
+        const w = document.getElementById(`beat-wrapper-${{i}}`);
+        if (w && w.style.display !== 'none' && !w.classList.contains('approved') && !w.classList.contains('rejected')) {{
+          toggleApprove(i);
         }}
       }}
     }}
 
-    function swapToAlternate(seq, altIdx, altFname, altSt, altEt, altDur, altScore) {{
+    const beatTakeState = {{}};
+
+    function escapeHtmlJs(str) {{
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }}
+
+    function getBeatTakeState(seq) {{
+      if (beatTakeState[seq]) return beatTakeState[seq];
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      if (!primarySlide) return null;
+      let primaryRec = null;
+      let altsList = [];
+      try {{ primaryRec = JSON.parse(primarySlide.getAttribute('data-primary') || 'null'); }} catch (e) {{}}
+      try {{ altsList = JSON.parse(primarySlide.getAttribute('data-alts') || '[]'); }} catch (e) {{}}
+      const altsMap = {{}};
+      altsList.forEach(a => {{
+        if (a && a.alt_idx != null) altsMap[a.alt_idx] = a;
+      }});
+      beatTakeState[seq] = {{
+        primary: primaryRec,
+        alts: altsMap,
+        altOrder: altsList.map(a => a.alt_idx),
+        mainTakeId: 'primary',
+        swappedFromIdx: null
+      }};
+      return beatTakeState[seq];
+    }}
+
+    function buildContextGridHtml(takeObj) {{
+      const st = Number(takeObj.start_sec || 0).toFixed(1);
+      const et = Number(takeObj.end_sec || 0).toFixed(1);
+      const dur = Number(takeObj.duration_sec || Math.max(0.1, takeObj.end_sec - takeObj.start_sec)).toFixed(1);
+      const trimWin = `${{st}}s &rarr; ${{et}}s (${{dur}}s)`;
+      const items = [];
+      if (takeObj.location) {{
+        items.push(`<div class="ctx-item"><span class="ctx-key">📍 Location</span><span class="ctx-val">${{escapeHtmlJs(takeObj.location)}}</span></div>`);
+      }}
+      if (takeObj.carrier_or_stay) {{
+        items.push(`<div class="ctx-item"><span class="ctx-key">🚌 / 🏨 Carrier / Stay / Venue</span><span class="ctx-val highlight">${{escapeHtmlJs(takeObj.carrier_or_stay)}}</span></div>`);
+      }}
+      if (takeObj.captured_at || takeObj.resolution) {{
+        const parts = [takeObj.captured_at, takeObj.resolution].filter(Boolean).map(escapeHtmlJs);
+        items.push(`<div class="ctx-item"><span class="ctx-key">🕒 Captured & Specs</span><span class="ctx-val">${{parts.join(' &bull; ')}} &bull; Trim ${{trimWin}}</span></div>`);
+      }} else {{
+        items.push(`<div class="ctx-item"><span class="ctx-key">⏱️ Trim Window</span><span class="ctx-val">${{trimWin}}</span></div>`);
+      }}
+      if (takeObj.important_info) {{
+        items.push(`<div class="ctx-item ctx-full"><span class="ctx-key">ℹ️ Key Info</span><span class="ctx-val">${{escapeHtmlJs(takeObj.important_info)}}</span></div>`);
+      }}
+      if (takeObj.maps_pin) {{
+        items.push(`<div class="ctx-item ctx-full"><span class="ctx-key">🗺️ Map Pin</span><a href="${{escapeHtmlJs(takeObj.maps_pin)}}" target="_blank" class="ctx-link">Open GPS Location &nearr;</a></div>`);
+      }}
+      return items.join('');
+    }}
+
+    function applyMainTakeUI(seq, takeObj, swappedAltIdx) {{
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      if (!primarySlide || !takeObj) return;
+
+      const st = Number(takeObj.start_sec || 0);
+      const et = Number(takeObj.end_sec || st + (takeObj.duration_sec || 2));
+      const dur = Number(takeObj.duration_sec || Math.max(0.1, et - st));
+      const srcDur = Math.max(et, Number(takeObj.src_dur || 30));
+      const score = Number(takeObj.aesthetic_score || 85);
+      const isSwapped = swappedAltIdx != null;
+
+      primarySlide.setAttribute('data-active-take', takeObj.take_id || 'primary');
+      primarySlide.setAttribute('data-file', takeObj.filename || '');
+      primarySlide.setAttribute('data-start', st.toFixed(1));
+      primarySlide.setAttribute('data-end', et.toFixed(1));
+      primarySlide.setAttribute('data-dur', dur.toFixed(1));
+      primarySlide.setAttribute('data-orig-start', st.toFixed(1));
+      primarySlide.setAttribute('data-orig-end', et.toFixed(1));
+      primarySlide.setAttribute('data-orig-dur', dur.toFixed(1));
+      primarySlide.setAttribute('data-src-dur', srcDur.toFixed(1));
+      primarySlide.setAttribute('data-score', String(Math.round(score)));
+
+      const mainWrap = document.getElementById(`main-video-wrap-${{seq}}`);
+      const badgeEl = document.getElementById(`video-badge-${{seq}}`);
+      if (mainWrap) {{
+        let vid = document.getElementById(`vid-${{seq}}`);
+        if (takeObj.video_src) {{
+          if (!vid) {{
+            const slate = mainWrap.querySelector('.slate-thumbnail');
+            if (slate) slate.remove();
+            vid = document.createElement('video');
+            vid.id = `vid-${{seq}}`;
+            vid.className = 'beat-video-player';
+            vid.controls = true;
+            vid.playsInline = true;
+            vid.preload = 'metadata';
+            vid.onloadedmetadata = () => initVideoWindow(seq);
+            vid.ontimeupdate = () => enforceVideoWindow(seq);
+            mainWrap.insertBefore(vid, badgeEl || null);
+          }}
+          vid.pause();
+          const hasFull = !!takeObj.is_full_src;
+          vid.setAttribute('data-full-src', hasFull ? '1' : '0');
+          vid.setAttribute('data-loop-mode', hasFull ? 'window' : 'native');
+          vid.loop = !hasFull;
+          vid.src = takeObj.video_src;
+          vid.load();
+        }}
+      }}
+      if (badgeEl) {{
+        badgeEl.classList.toggle('alt', isSwapped);
+        badgeEl.innerHTML = isSwapped
+          ? `🔄 ALT #${{swappedAltIdx}} &rarr; MAIN &bull; ${{dur.toFixed(1)}}s`
+          : `★ PRIMARY &bull; ${{dur.toFixed(1)}}s`;
+      }}
+
+      const mFile = document.getElementById(`main-file-${{seq}}`);
+      if (mFile) mFile.innerText = takeObj.filename || '';
+      const mScore = document.getElementById(`main-score-${{seq}}`);
+      if (mScore) mScore.innerText = `★ ${{Math.round(score)}}/100 Aesthetic`;
+
+      const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
+      if (tcBadge) tcBadge.innerText = `${{st.toFixed(1)}}s → ${{et.toFixed(1)}}s (${{dur.toFixed(1)}}s)`;
+      const scBadge = document.getElementById(`score-badge-${{seq}}`);
+      if (scBadge) scBadge.innerHTML = `&starf; ${{Math.round(score)}}`;
+
+      const descEl = document.getElementById(`desc-${{seq}}`);
+      if (descEl) descEl.innerText = takeObj.desc || '';
+      const ctxGrid = document.getElementById(`ctx-grid-${{seq}}`);
+      if (ctxGrid) ctxGrid.innerHTML = buildContextGridHtml(takeObj);
+
+      const stEl = document.getElementById(`trim-start-${{seq}}`);
+      const enEl = document.getElementById(`trim-end-${{seq}}`);
+      const fillEl = document.getElementById(`trim-fill-${{seq}}`);
+      const readEl = document.getElementById(`trim-readout-${{seq}}`);
+      const maxEl = document.getElementById(`trim-src-max-${{seq}}`);
+      const legEl = document.getElementById(`trim-legend-${{seq}}`);
+      const rstEl = document.getElementById(`trim-reset-${{seq}}`);
+      const modeEl = document.getElementById(`trim-mode-${{seq}}`);
+      const boxEl = document.getElementById(`trim-box-${{seq}}`);
+
+      if (stEl && enEl) {{
+        stEl.max = srcDur.toFixed(1);
+        enEl.max = srcDur.toFixed(1);
+        stEl.value = st.toFixed(1);
+        enEl.value = et.toFixed(1);
+      }}
+      const pctL = (st / Math.max(0.1, srcDur)) * 100.0;
+      const pctW = Math.max(1.0, ((et - st) / Math.max(0.1, srcDur)) * 100.0);
+      if (fillEl) {{
+        fillEl.style.left = pctL.toFixed(2) + '%';
+        fillEl.style.width = pctW.toFixed(2) + '%';
+      }}
+      if (readEl) readEl.innerHTML = `${{st.toFixed(1)}}s &rarr; ${{et.toFixed(1)}}s (${{dur.toFixed(1)}}s)`;
+      if (maxEl) maxEl.innerText = `${{srcDur.toFixed(1)}}s`;
+      if (legEl) legEl.innerHTML = `<span class="dot-in">● In</span> &nbsp;<span class="dot-out">● Out</span> &bull; Saved: ${{st.toFixed(1)}}–${{et.toFixed(1)}}s`;
+      if (rstEl) rstEl.innerText = `↺ Reset (${{st.toFixed(1)}}–${{et.toFixed(1)}}s)`;
+      if (modeEl) {{
+        modeEl.classList.add('active');
+        modeEl.innerText = '🔒 Loop Cut';
+      }}
+      if (boxEl) boxEl.classList.remove('modified');
+    }}
+
+    function renderSideAltSlot(seq, slotIdx) {{
+      const pane = document.getElementById(`side-alt-pane-${{seq}}`);
+      const st = getBeatTakeState(seq);
+      if (!pane || !st) return;
+
+      (st.altOrder || []).forEach(idx => {{
+        const tabBtn = document.getElementById(`side-alt-tab-${{seq}}-${{idx}}`);
+        const isSwappedSlot = (st.swappedFromIdx === idx);
+        const tabTake = isSwappedSlot ? st.primary : st.alts[idx];
+        if (tabBtn && tabTake) {{
+          const tDur = Number(tabTake.duration_sec || 0);
+          tabBtn.innerText = isSwappedSlot ? `Orig Primary (${{tDur}}s)` : `Alt #${{idx}} (${{tDur}}s)`;
+          tabBtn.classList.toggle('active', idx === slotIdx);
+        }}
+      }});
+
+      const isOrigPrimaryInSlot = (st.swappedFromIdx === slotIdx);
+      const slotTake = isOrigPrimaryInSlot ? st.primary : st.alts[slotIdx];
+      if (!slotTake) return;
+
+      pane.setAttribute('data-active-alt', String(slotIdx));
+
+      const titleEl = document.getElementById(`side-alt-title-${{seq}}`);
+      if (titleEl) {{
+        titleEl.innerText = isOrigPrimaryInSlot ? '↩️ ORIGINAL PRIMARY (MOVED HERE)' : '🔄 ALTERNATE TAKE';
+      }}
+
+      const vid = document.getElementById(`side-alt-vid-${{seq}}`);
+      const sideSrc = slotTake.src || slotTake.video_src;
+      if (vid && sideSrc) {{
+        vid.pause();
+        vid.src = sideSrc;
+        vid.load();
+      }}
+      const badge = document.getElementById(`side-alt-badge-${{seq}}`);
+      if (badge) {{
+        badge.classList.toggle('alt', !isOrigPrimaryInSlot);
+        badge.innerHTML = isOrigPrimaryInSlot
+          ? `★ ORIG PRIMARY &bull; ${{slotTake.duration_sec}}s`
+          : `🔄 ALT #${{slotIdx}} &bull; ${{slotTake.duration_sec}}s`;
+      }}
+      const fEl = document.getElementById(`side-alt-file-${{seq}}`);
+      if (fEl) fEl.innerText = slotTake.filename || '';
+      const sEl = document.getElementById(`side-alt-score-${{seq}}`);
+      if (sEl) sEl.innerText = `★ ${{Math.round(slotTake.aesthetic_score || 85)}}/100`;
+      const wEl = document.getElementById(`side-alt-win-${{seq}}`);
+      if (wEl) wEl.innerHTML = `Window: ${{Number(slotTake.start_sec || 0).toFixed(1)}}s &rarr; ${{Number(slotTake.end_sec || 0).toFixed(1)}}s`;
+      const dEl = document.getElementById(`side-alt-desc-${{seq}}`);
+      if (dEl) dEl.innerText = slotTake.desc || '';
+
+      const swapBtn = document.getElementById(`side-swap-btn-${{seq}}`);
+      if (swapBtn) {{
+        swapBtn.classList.toggle('swapped', isOrigPrimaryInSlot);
+        swapBtn.innerHTML = isOrigPrimaryInSlot
+          ? `↩️ Restore Original Primary to Main`
+          : `⇄ Use Alt #${{slotIdx}} as Active Cut`;
+      }}
+    }}
+
+    function switchSideAlt(seq, altIdx) {{
+      renderSideAltSlot(seq, altIdx);
+    }}
+
+    function swapCurrentSideAlt(seq) {{
+      const pane = document.getElementById(`side-alt-pane-${{seq}}`);
+      const st = getBeatTakeState(seq);
+      if (!pane || !st) return;
+      const slotIdx = parseInt(pane.getAttribute('data-active-alt') || '1', 10);
+      swapToAlternate(seq, slotIdx);
+    }}
+
+    function swapToAlternate(seq, altIdx) {{
       const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
       const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
-      const altSlide = document.getElementById(`beat-card-${{seq}}-${{altIdx}}`);
-      if (!wrapper || !primarySlide) return;
+      const sidePane = document.getElementById(`side-alt-pane-${{seq}}`);
+      const st = getBeatTakeState(seq);
+      if (!wrapper || !primarySlide || !st) return;
 
-      const isCurrentlySwapped = wrapper.classList.contains('swapped') && reviews[seq] && reviews[seq].chosen_take === `alt_${{altIdx}}`;
+      const isCurrentlySwappedThis = (st.swappedFromIdx === altIdx);
+      const existingNote = document.getElementById(`note-${{seq}}`) ? document.getElementById(`note-${{seq}}`).value : '';
 
-      if (isCurrentlySwapped) {{
-        delete reviews[seq];
+      if (isCurrentlySwappedThis) {{
+        st.mainTakeId = 'primary';
+        st.swappedFromIdx = null;
+        applyMainTakeUI(seq, st.primary, null);
+        renderSideAltSlot(seq, altIdx);
+
         wrapper.classList.remove('swapped');
         primarySlide.classList.remove('swapped');
-        document.querySelectorAll(`#carousel-${{seq}} .beat-card-slide`).forEach(s => s.classList.remove('swapped-active'));
-        document.querySelectorAll(`#carousel-${{seq}} .btn-swap-take-full, #carousel-${{seq}} .btn-swap-cta`).forEach(b => {{
-          b.classList.remove('swapped');
-          b.innerHTML = `⇄ Set Alternate ${{altIdx}} as Active Cut for Beat #${{seq}}`;
-        }});
-        const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
-        const scBadge = document.getElementById(`score-badge-${{seq}}`);
-        if (tcBadge && tcBadge.hasAttribute('data-original-tc')) {{
-          tcBadge.innerText = tcBadge.getAttribute('data-original-tc');
-        }}
-        if (scBadge && scBadge.hasAttribute('data-original-score')) {{
-          scBadge.innerHTML = scBadge.getAttribute('data-original-score');
-        }}
+        if (sidePane) sidePane.classList.remove('swapped-active');
+
         const headerPill = primarySlide.querySelector('.swapped-pill');
         if (headerPill) headerPill.remove();
-        const tabAlt = document.getElementById(`tab-btn-${{seq}}-${{altIdx}}`);
-        if (tabAlt) tabAlt.innerText = `🔄 Alt ${{altIdx}} (${{altDur}}s)`;
-        switchTakeCard(seq, 0);
+
+        const trimState = getTrimState(seq);
+        if (wrapper.classList.contains('approved') || wrapper.classList.contains('rejected')) {{
+          const keptSt = wrapper.classList.contains('rejected') ? 'rejected' : 'approved';
+          reviews[seq] = {{
+            seq: seq,
+            role: primarySlide.getAttribute('data-role'),
+            file: st.primary.filename,
+            status: keptSt,
+            note: existingNote,
+            ...(trimState || {{}})
+          }};
+        }} else if (existingNote.trim()) {{
+          reviews[seq] = {{
+            seq: seq,
+            role: primarySlide.getAttribute('data-role'),
+            file: st.primary.filename,
+            status: 'note',
+            note: existingNote,
+            ...(trimState || {{}})
+          }};
+        }} else {{
+          delete reviews[seq];
+        }}
       }} else {{
+        const chosenAlt = st.alts[altIdx];
+        if (!chosenAlt) return;
+        st.mainTakeId = `alt_${{altIdx}}`;
+        st.swappedFromIdx = altIdx;
+
+        applyMainTakeUI(seq, chosenAlt, altIdx);
+        renderSideAltSlot(seq, altIdx);
+
         wrapper.classList.add('swapped');
+        primarySlide.classList.add('swapped');
         wrapper.classList.remove('rejected');
         primarySlide.classList.remove('rejected');
-        document.querySelectorAll(`#carousel-${{seq}} .beat-card-slide`).forEach(s => s.classList.remove('swapped-active'));
-        if (altSlide) altSlide.classList.add('swapped-active');
-
-        document.querySelectorAll(`#carousel-${{seq}} .btn-swap-take-full, #carousel-${{seq}} .btn-swap-cta`).forEach(b => {{
-          b.classList.remove('swapped');
-          b.innerHTML = `⇄ Set Alternate as Active Cut`;
-        }});
-        const swapBtns = altSlide ? altSlide.querySelectorAll('.btn-swap-take-full, .btn-swap-cta') : [];
-        swapBtns.forEach(b => {{
-          b.classList.add('swapped');
-          b.innerHTML = `✓ Active Cut: Alt #${{altIdx}} (Click to Revert)`;
-        }});
+        if (sidePane) sidePane.classList.add('swapped-active');
 
         const role = primarySlide.getAttribute('data-role') || '';
+        const keepApproved = wrapper.classList.contains('approved');
         reviews[seq] = {{
           seq: seq,
           role: role,
-          status: 'swapped',
+          status: keepApproved ? 'approved' : 'swapped',
           chosen_take: `alt_${{altIdx}}`,
-          filename: altFname,
-          start_sec: altSt,
-          end_sec: altEt,
-          duration_sec: altDur,
-          aesthetic_score: altScore,
-          note: `Swapped to alternate take #${{altIdx}} (${{altFname}} ${{altSt.toFixed(1)}}s-${{altEt.toFixed(1)}}s, ${{altDur.toFixed(1)}}s)`
+          alt_idx: altIdx,
+          filename: chosenAlt.filename,
+          file: chosenAlt.filename,
+          start_sec: chosenAlt.start_sec,
+          end_sec: chosenAlt.end_sec,
+          duration_sec: chosenAlt.duration_sec,
+          aesthetic_score: chosenAlt.aesthetic_score,
+          note: existingNote || `Swapped to alternate take #${{altIdx}} (${{chosenAlt.filename}} ${{chosenAlt.start_sec.toFixed(1)}}s-${{chosenAlt.end_sec.toFixed(1)}}s, ${{chosenAlt.duration_sec.toFixed(1)}}s)`
         }};
-
-        const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
-        const scBadge = document.getElementById(`score-badge-${{seq}}`);
-        if (tcBadge) {{
-          if (!tcBadge.hasAttribute('data-original-tc')) tcBadge.setAttribute('data-original-tc', tcBadge.innerText);
-          tcBadge.innerText = `${{altSt.toFixed(1)}}s → ${{altEt.toFixed(1)}}s (${{altDur.toFixed(1)}}s)`;
-        }}
-        if (scBadge) {{
-          if (!scBadge.hasAttribute('data-original-score')) scBadge.setAttribute('data-original-score', scBadge.innerHTML);
-          scBadge.innerHTML = `&starf; ${{altScore.toFixed(0)}}`;
-        }}
 
         let headerPill = primarySlide.querySelector('.swapped-pill');
         if (!headerPill) {{
@@ -2357,43 +3856,106 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
           primarySlide.querySelector('.header-left').appendChild(headerPill);
         }}
         headerPill.innerText = `🔄 SWAPPED TO ALT #${{altIdx}}`;
-
-        const tabAlt = document.getElementById(`tab-btn-${{seq}}-${{altIdx}}`);
-        if (tabAlt) tabAlt.innerText = `✓ Alt ${{altIdx}} (ACTIVE)`;
       }}
+      syncCardDecisionUI(seq);
       updateCounts();
+      applyFilters();
+    }}
+
+    function syncCardDecisionUI(seq) {{
+      const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      const appBtn = document.getElementById(`approve-btn-${{seq}}`);
+      const rejBtn = document.getElementById(`reject-btn-${{seq}}`);
+      if (!wrapper || !primarySlide) return;
+
+      const isApp = wrapper.classList.contains('approved');
+      const isRej = wrapper.classList.contains('rejected');
+
+      if (appBtn) {{
+        appBtn.classList.toggle('selected', isApp);
+        const targetHtml = appBtn.getAttribute(isApp ? 'data-active-html' : 'data-default-html');
+        if (targetHtml) appBtn.innerHTML = targetHtml;
+      }}
+      if (rejBtn) {{
+        rejBtn.classList.toggle('selected', isRej);
+        const targetHtml = rejBtn.getAttribute(isRej ? 'data-active-html' : 'data-default-html');
+        if (targetHtml) rejBtn.innerHTML = targetHtml;
+      }}
+
+      const headerLeft = primarySlide.querySelector('.header-left');
+      if (headerLeft) {{
+        let pill = headerLeft.querySelector('.decision-pill');
+        if (isApp || isRej) {{
+          if (!pill) {{
+            pill = document.createElement('span');
+            headerLeft.appendChild(pill);
+          }}
+          pill.className = 'decision-pill ' + (isApp ? 'approved' : 'rejected');
+          pill.innerText = isApp ? '✓ APPROVED' : '✕ NEEDS FIX / ALT';
+        }} else if (pill) {{
+          pill.remove();
+        }}
+      }}
     }}
 
     function toggleApprove(seq) {{
       const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
       const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
-      const drawer = document.getElementById(`drawer-${{seq}}`);
       if (!wrapper || !primarySlide) return;
 
       wrapper.classList.remove('rejected');
       primarySlide.classList.remove('rejected');
       wrapper.classList.toggle('approved');
       primarySlide.classList.toggle('approved');
-      if (drawer) drawer.style.display = 'none';
+
+      const st = getBeatTakeState(seq);
+      const isSwapped = st && st.swappedFromIdx != null;
+      const activeFile = primarySlide.getAttribute('data-file') || '';
+      const noteVal = document.getElementById(`note-${{seq}}`) ? document.getElementById(`note-${{seq}}`).value : '';
+      const trimState = getTrimState(seq);
+      const swapFields = isSwapped ? {{ chosen_take: st.mainTakeId, alt_idx: st.swappedFromIdx, filename: activeFile, aesthetic_score: parseFloat(primarySlide.getAttribute('data-score') || '85') }} : {{}};
 
       if (wrapper.classList.contains('approved')) {{
         reviews[seq] = {{
           seq: seq,
           role: primarySlide.getAttribute('data-role'),
-          file: primarySlide.getAttribute('data-file'),
+          file: activeFile,
           status: 'approved',
-          note: ''
+          note: noteVal,
+          ...swapFields,
+          ...(trimState || {{}})
+        }};
+      }} else if (isSwapped) {{
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: activeFile,
+          status: 'swapped',
+          note: noteVal,
+          ...swapFields,
+          ...(trimState || {{}})
+        }};
+      }} else if (noteVal.trim() || (trimState && trimState.trim_modified)) {{
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: activeFile,
+          status: 'note',
+          note: noteVal,
+          ...(trimState || {{}})
         }};
       }} else {{
         delete reviews[seq];
       }}
+      syncCardDecisionUI(seq);
       updateCounts();
     }}
 
     function toggleReject(seq) {{
       const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
       const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
-      const drawer = document.getElementById(`drawer-${{seq}}`);
+      const noteEl = document.getElementById(`note-${{seq}}`);
       if (!wrapper || !primarySlide) return;
 
       wrapper.classList.remove('approved');
@@ -2401,18 +3963,75 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       wrapper.classList.toggle('rejected');
       primarySlide.classList.toggle('rejected');
 
+      const st = getBeatTakeState(seq);
+      const isSwapped = st && st.swappedFromIdx != null;
+      const activeFile = primarySlide.getAttribute('data-file') || '';
+      const note = noteEl ? noteEl.value : '';
+      const trimState = getTrimState(seq);
+      const swapFields = isSwapped ? {{ chosen_take: st.mainTakeId, alt_idx: st.swappedFromIdx, filename: activeFile, aesthetic_score: parseFloat(primarySlide.getAttribute('data-score') || '85') }} : {{}};
+
       if (wrapper.classList.contains('rejected')) {{
-        if (drawer) drawer.style.display = 'block';
-        const note = document.getElementById(`note-${{seq}}`) ? document.getElementById(`note-${{seq}}`).value : '';
+        if (noteEl) noteEl.focus();
         reviews[seq] = {{
           seq: seq,
           role: primarySlide.getAttribute('data-role'),
-          file: primarySlide.getAttribute('data-file'),
+          file: activeFile,
           status: 'rejected',
-          note: note
+          note: note,
+          ...swapFields,
+          ...(trimState || {{}})
+        }};
+      }} else if (isSwapped) {{
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: activeFile,
+          status: 'swapped',
+          note: note,
+          ...swapFields,
+          ...(trimState || {{}})
+        }};
+      }} else if (note.trim() || (trimState && trimState.trim_modified)) {{
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: activeFile,
+          status: 'note',
+          note: note,
+          ...(trimState || {{}})
         }};
       }} else {{
-        if (drawer) drawer.style.display = 'none';
+        delete reviews[seq];
+      }}
+      syncCardDecisionUI(seq);
+      updateCounts();
+    }}
+
+    function onNoteInput(seq) {{
+      const input = document.getElementById(`note-${{seq}}`);
+      const wrapper = document.getElementById(`beat-wrapper-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      if (!input || !primarySlide) return;
+      const val = input.value;
+      const st = getBeatTakeState(seq);
+      const isSwapped = st && st.swappedFromIdx != null;
+      const activeFile = primarySlide.getAttribute('data-file') || '';
+      const trimState = getTrimState(seq);
+      const status = (wrapper && wrapper.classList.contains('rejected')) ? 'rejected'
+        : ((wrapper && wrapper.classList.contains('approved')) ? 'approved'
+        : (isSwapped ? 'swapped' : ((val.trim() || (trimState && trimState.trim_modified)) ? 'note' : null)));
+      if (status) {{
+        const swapFields = isSwapped ? {{ chosen_take: st.mainTakeId, alt_idx: st.swappedFromIdx, filename: activeFile, aesthetic_score: parseFloat(primarySlide.getAttribute('data-score') || '85') }} : {{}};
+        reviews[seq] = {{
+          seq: seq,
+          role: primarySlide.getAttribute('data-role'),
+          file: activeFile,
+          status: status,
+          note: val,
+          ...swapFields,
+          ...(trimState || {{}})
+        }};
+      }} else {{
         delete reviews[seq];
       }}
       updateCounts();
@@ -2426,48 +4045,246 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       }} else {{
         input.value = text;
       }}
+      onNoteInput(seq);
+    }}
+
+    function initVideoWindow(seq) {{
+      const vid = document.getElementById(`vid-${{seq}}`);
       const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
-      reviews[seq] = {{
-        seq: seq,
-        role: primarySlide ? primarySlide.getAttribute('data-role') : '',
-        file: primarySlide ? primarySlide.getAttribute('data-file') : '',
-        status: 'rejected',
-        note: input.value
+      if (!vid || !primarySlide) return;
+      if (vid.getAttribute('data-full-src') === '1') {{
+        const st = parseFloat(primarySlide.getAttribute('data-start')) || 0.0;
+        if (Math.abs(vid.currentTime - st) > 0.2) {{
+          vid.currentTime = st;
+        }}
+      }}
+    }}
+
+    function enforceVideoWindow(seq) {{
+      const vid = document.getElementById(`vid-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      if (!vid || !primarySlide) return;
+      if (vid.getAttribute('data-full-src') !== '1') return;
+      if (vid.getAttribute('data-loop-mode') !== 'window') return;
+      if (vid.paused) return;
+      const st = parseFloat(primarySlide.getAttribute('data-start')) || 0.0;
+      const en = parseFloat(primarySlide.getAttribute('data-end')) || vid.duration || 30.0;
+      if (vid.currentTime < st - 0.15 || vid.currentTime >= en) {{
+        vid.currentTime = st;
+      }}
+    }}
+
+    function togglePlayWindow(seq) {{
+      const vid = document.getElementById(`vid-${{seq}}`);
+      const btn = document.getElementById(`trim-mode-${{seq}}`);
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      if (!vid || !btn) return;
+      const isWin = vid.getAttribute('data-loop-mode') === 'window';
+      if (isWin) {{
+        vid.setAttribute('data-loop-mode', 'full');
+        btn.classList.remove('active');
+        btn.innerText = '🎞️ Full Clip';
+      }} else {{
+        vid.setAttribute('data-loop-mode', 'window');
+        btn.classList.add('active');
+        btn.innerText = '🔒 Loop Cut';
+        if (primarySlide && vid.getAttribute('data-full-src') === '1') {{
+          const st = parseFloat(primarySlide.getAttribute('data-start')) || 0.0;
+          vid.currentTime = st;
+        }}
+      }}
+      saveDashboardState();
+    }}
+
+    function getTrimState(seq) {{
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      const stEl = document.getElementById(`trim-start-${{seq}}`);
+      const enEl = document.getElementById(`trim-end-${{seq}}`);
+      if (!primarySlide || !stEl || !enEl) return null;
+      const st = parseFloat(stEl.value) || 0.0;
+      const en = parseFloat(enEl.value) || 0.5;
+      const origSt = parseFloat(primarySlide.getAttribute('data-orig-start')) || 0.0;
+      const origEn = parseFloat(primarySlide.getAttribute('data-orig-end')) || 0.5;
+      const modified = Math.abs(st - origSt) > 0.05 || Math.abs(en - origEn) > 0.05;
+      return {{
+        saved_start_sec: Number(origSt.toFixed(1)),
+        saved_end_sec: Number(origEn.toFixed(1)),
+        start_sec: Number(st.toFixed(1)),
+        end_sec: Number(en.toFixed(1)),
+        duration_sec: Number((en - st).toFixed(1)),
+        trim_modified: modified
       }};
-      updateCounts();
+    }}
+
+    function onTrimChange(seq, handle, seekVideo = true) {{
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      const stEl = document.getElementById(`trim-start-${{seq}}`);
+      const enEl = document.getElementById(`trim-end-${{seq}}`);
+      const fillEl = document.getElementById(`trim-fill-${{seq}}`);
+      const readEl = document.getElementById(`trim-readout-${{seq}}`);
+      const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
+      const vidBadge = document.getElementById(`video-badge-${{seq}}`);
+      const box = document.getElementById(`trim-box-${{seq}}`);
+      const vid = document.getElementById(`vid-${{seq}}`);
+      if (!primarySlide || !stEl || !enEl) return;
+
+      const minGap = 0.3;
+      let st = parseFloat(stEl.value);
+      let en = parseFloat(enEl.value);
+      const maxDur = parseFloat(stEl.max) || 30.0;
+
+      if (handle === 'start' && st > en - minGap) {{
+        st = Math.max(0, Number((en - minGap).toFixed(1)));
+        stEl.value = st;
+      }} else if (handle === 'end' && en < st + minGap) {{
+        en = Math.min(maxDur, Number((st + minGap).toFixed(1)));
+        enEl.value = en;
+      }}
+
+      const dur = Number((en - st).toFixed(1));
+      const pctL = (st / Math.max(0.1, maxDur)) * 100.0;
+      const pctW = Math.max(1.0, (dur / Math.max(0.1, maxDur)) * 100.0);
+
+      if (fillEl) {{
+        fillEl.style.left = pctL.toFixed(2) + '%';
+        fillEl.style.width = pctW.toFixed(2) + '%';
+      }}
+      if (readEl) readEl.innerHTML = `${{st.toFixed(1)}}s &rarr; ${{en.toFixed(1)}}s (${{dur.toFixed(1)}}s)`;
+      if (tcBadge) tcBadge.innerText = `${{st.toFixed(1)}}s → ${{en.toFixed(1)}}s (${{dur.toFixed(1)}}s)`;
+      if (vidBadge) vidBadge.innerHTML = `✂️ TRIMMED &bull; ${{dur.toFixed(1)}}s`;
+
+      // Live seek video player so user sees what else is in the clip while sliding
+      if (seekVideo && vid && vid.getAttribute('data-full-src') === '1' && vid.readyState >= 1) {{
+        vid.pause();
+        const targetTime = handle === 'start' ? st : Math.max(0, en - 0.05);
+        vid.currentTime = Math.min(targetTime, vid.duration || targetTime);
+      }}
+
+      primarySlide.setAttribute('data-start', st.toFixed(1));
+      primarySlide.setAttribute('data-end', en.toFixed(1));
+      primarySlide.setAttribute('data-dur', dur.toFixed(1));
+
+      const trimState = getTrimState(seq);
+      if (box && trimState) box.classList.toggle('modified', trimState.trim_modified);
+      if (reviews[seq] && trimState) {{
+        reviews[seq].saved_start_sec = trimState.saved_start_sec;
+        reviews[seq].saved_end_sec = trimState.saved_end_sec;
+        reviews[seq].start_sec = trimState.start_sec;
+        reviews[seq].end_sec = trimState.end_sec;
+        reviews[seq].duration_sec = trimState.duration_sec;
+        reviews[seq].trim_modified = trimState.trim_modified;
+      }}
+      saveDashboardState();
+    }}
+
+    function resetTrim(seq) {{
+      const primarySlide = document.getElementById(`beat-card-${{seq}}-0`);
+      const stEl = document.getElementById(`trim-start-${{seq}}`);
+      const enEl = document.getElementById(`trim-end-${{seq}}`);
+      const tcBadge = document.getElementById(`tc-badge-${{seq}}`);
+      const vidBadge = document.getElementById(`video-badge-${{seq}}`);
+      const vid = document.getElementById(`vid-${{seq}}`);
+      if (!primarySlide || !stEl || !enEl) return;
+
+      const origSt = parseFloat(primarySlide.getAttribute('data-orig-start')) || 0.0;
+      const origEn = parseFloat(primarySlide.getAttribute('data-orig-end')) || 0.5;
+      const origDur = parseFloat(primarySlide.getAttribute('data-orig-dur')) || Number((origEn - origSt).toFixed(1));
+      stEl.value = origSt.toFixed(1);
+      enEl.value = origEn.toFixed(1);
+      onTrimChange(seq, 'start', true);
+
+      const st = getBeatTakeState(seq);
+      const activeTake = primarySlide.getAttribute('data-active-take') || 'primary';
+      if (tcBadge) {{
+        if (activeTake === 'primary' && tcBadge.hasAttribute('data-original-tc')) {{
+          tcBadge.innerText = tcBadge.getAttribute('data-original-tc');
+        }} else {{
+          tcBadge.innerText = `${{origSt.toFixed(1)}}s → ${{origEn.toFixed(1)}}s (${{origDur.toFixed(1)}}s)`;
+        }}
+      }}
+      if (vidBadge) {{
+        vidBadge.classList.toggle('alt', activeTake !== 'primary');
+        vidBadge.innerHTML = (activeTake !== 'primary' && st && st.swappedFromIdx)
+          ? `🔄 ALT #${{st.swappedFromIdx}} &rarr; MAIN &bull; ${{origDur}}s`
+          : `★ PRIMARY &bull; ${{origDur}}s`;
+      }}
+      if (vid && vid.getAttribute('data-full-src') === '1' && vid.readyState >= 1) {{
+        vid.currentTime = origSt;
+      }}
     }}
 
     function collectAllReviews() {{
+      const updatedSegments = [];
+      const excludedSeqs = [];
       for (let i = 1; i <= totalBeats; i++) {{
         const wrapper = document.getElementById(`beat-wrapper-${{i}}`);
         const primarySlide = document.getElementById(`beat-card-${{i}}-0`);
         if (!wrapper || !primarySlide) continue;
-        if (reviews[i] && reviews[i].status === 'swapped') {{
-          continue;
+        const noteVal = document.getElementById(`note-${{i}}`) ? document.getElementById(`note-${{i}}`).value : '';
+        const trimState = getTrimState(i);
+        const activeFile = primarySlide.getAttribute('data-file') || '';
+        const origPrimaryFile = primarySlide.getAttribute('data-orig-primary-file') || activeFile;
+        const roleVal = primarySlide.getAttribute('data-role') || '';
+        const activeTake = primarySlide.getAttribute('data-active-take') || 'primary';
+        const isSwapped = activeTake !== 'primary';
+        const st = getBeatTakeState(i);
+
+        let stStatus = null;
+        if (wrapper.classList.contains('rejected')) stStatus = 'rejected';
+        else if (wrapper.classList.contains('approved')) stStatus = 'approved';
+        else if (isSwapped) stStatus = 'swapped';
+        else if (noteVal.trim() || (trimState && trimState.trim_modified)) stStatus = 'note';
+
+        const effStart = trimState ? trimState.start_sec : (parseFloat(primarySlide.getAttribute('data-start')) || 0.0);
+        const effEnd = trimState ? trimState.end_sec : (parseFloat(primarySlide.getAttribute('data-end')) || 0.5);
+        const effDur = trimState ? trimState.duration_sec : Number((effEnd - effStart).toFixed(1));
+
+        if (stStatus) {{
+          reviews[i] = {{
+            seq: i,
+            role: roleVal,
+            file: activeFile,
+            filename: activeFile,
+            ...(isSwapped ? {{ chosen_take: activeTake, alt_idx: (st && st.swappedFromIdx) || 1, aesthetic_score: parseFloat(primarySlide.getAttribute('data-score') || '85') }} : {{}}),
+            status: stStatus,
+            feedback: noteVal,
+            note: noteVal,
+            ...(trimState || {{ start_sec: effStart, end_sec: effEnd, duration_sec: effDur }})
+          }};
+        }} else if (reviews[i]) {{
+          delete reviews[i];
         }}
-        if (wrapper.classList.contains('rejected')) {{
-          const noteVal = document.getElementById(`note-${{i}}`) ? document.getElementById(`note-${{i}}`).value : '';
-          reviews[i] = {{
-            seq: i,
-            role: primarySlide.getAttribute('data-role'),
-            file: primarySlide.getAttribute('data-file'),
-            status: 'rejected',
-            feedback: noteVal
-          }};
-        }} else if (wrapper.classList.contains('approved')) {{
-          reviews[i] = {{
-            seq: i,
-            role: primarySlide.getAttribute('data-role'),
-            file: primarySlide.getAttribute('data-file'),
-            status: 'approved',
-            feedback: ''
-          }};
+
+        if (stStatus === 'rejected') {{
+          excludedSeqs.push(i);
+        }} else {{
+          updatedSegments.push({{
+            sequence: i,
+            role: roleVal,
+            filename: activeFile,
+            original_filename: origPrimaryFile,
+            chosen_take: activeTake,
+            status: stStatus || 'pending',
+            start_sec: effStart,
+            end_sec: effEnd,
+            duration_sec: effDur,
+            saved_start_sec: trimState ? trimState.saved_start_sec : effStart,
+            saved_end_sec: trimState ? trimState.saved_end_sec : effEnd,
+            trim_modified: (trimState && trimState.trim_modified) || isSwapped,
+            director_note: noteVal
+          }});
         }}
       }}
+      saveDashboardState();
+      const updatedTotalDur = Number(updatedSegments.reduce((acc, s) => acc + (parseFloat(s.duration_sec) || 0), 0).toFixed(1));
       return {{
         project: "{clean_title}",
         total_cuts: totalBeats,
+        active_cuts: updatedSegments.length,
+        updated_total_duration_sec: updatedTotalDur,
+        excluded_seqs: excludedSeqs,
         reviews: reviews,
+        updated_segments: updatedSegments,
         timestamp: new Date().toISOString()
       }};
     }}
@@ -2478,22 +4295,27 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'notes.json';
+      a.download = '{draft_json_filename}';
       a.click();
       URL.revokeObjectURL(url);
     }}
 
     function copyDirectorialNotes() {{
       const payload = collectAllReviews();
-      let text = `Directorial Feedback for ${{payload.project}}:\n`;
+      let text = `Directorial Feedback for ${{payload.project}}:\\n`;
       let count = 0;
       for (const k in payload.reviews) {{
         const r = payload.reviews[k];
+        const noteTxt = r.feedback || r.note || '';
+        const trimTxt = r.trim_modified ? ` | TRIM: ${{r.start_sec}}s -> ${{r.end_sec}}s (${{r.duration_sec}}s)` : '';
         if (r.status === 'swapped') {{
-          text += `- Beat #${{r.seq}} (${{r.role}}): SWAPPED to ${{r.filename}} (${{r.start_sec}}s - ${{r.end_sec}}s)\n`;
+          text += `- Beat #${{r.seq}} (${{r.role}}): SWAPPED to ${{r.filename}} (${{r.start_sec}}s - ${{r.end_sec}}s)${{noteTxt ? ' | Note: ' + noteTxt : ''}}\\n`;
           count++;
         }} else if (r.status === 'rejected') {{
-          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}): ${{r.feedback || r.note || 'Needs swap/fix'}}\n`;
+          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}})${{trimTxt}}: ${{noteTxt || 'Needs swap/fix'}}\\n`;
+          count++;
+        }} else if (noteTxt.trim() || r.trim_modified) {{
+          text += `- Beat #${{r.seq}} (${{r.role}} / ${{r.file}}) [${{r.status.toUpperCase()}}]${{trimTxt}}${{noteTxt ? ': ' + noteTxt : ''}}\\n`;
           count++;
         }}
       }}
@@ -2505,7 +4327,7 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
 
     function confirmClipsAction() {{
       downloadNotesJson();
-      alert('Clips locked! notes.json downloaded.\n\nNow run:\nherotake script\n\nOr tell your AI Director: "Clips approved, generate voiceover script"');
+      alert('Clips locked! {draft_json_filename} downloaded.\\n\\nNow run:\\nherotake script\\n\\nOr tell your AI Director: "Clips approved, generate voiceover script"');
     }}
 
     function toggleScorecard() {{
@@ -2520,14 +4342,726 @@ def generate_storyboard_dashboard(data, output_dir, project_title=None, channel=
         btn.innerText = '▼ Expand Scorecard';
       }}
     }}
+    restoreDashboardState();
   </script>
 </body>
 </html>
 """
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(html_content)
-        
+
+    try:
+        generate_voiceover_studio(data, output_dir, project_title=title, channel=channel, fps=fps)
+    except Exception as _vo_err:
+        print(f"[WARNING] Could not generate voiceover_studio.html: {_vo_err}")
+
     return out_path
+
+
+def generate_voiceover_studio(data, output_dir, project_title=None, channel="disha", fps=60.0):
+    """
+    Compiles a dedicated, distraction-free Teleprompter & Human Voiceover Recording Screen
+    (voiceover_studio.html) inside output_dir so creators can read comfortably at 1.0x natural
+    conversational pace, audition takes via WebAudio PCM .wav recording, and export
+    distinguished project-named files (<project_slug>_vo_*).
+    """
+    import html as _html
+
+    os.makedirs(output_dir, exist_ok=True)
+    vo_out_path = os.path.join(output_dir, "voiceover_studio.html")
+
+    if isinstance(data, list):
+        segments = data
+        title = project_title or "HeroTake Cinematic Cut"
+        total_dur = round(sum(float(s.get("duration_sec", 2.0)) for s in segments), 2)
+    elif isinstance(data, dict):
+        segments = data.get("segments") or []
+        title = data.get("project_title", project_title or "HeroTake Cinematic Cut")
+        total_dur = round(float(data.get("total_duration_sec", sum(float(s.get("duration_sec", 2.0)) for s in segments))), 2)
+        fps = float(data.get("fps", fps))
+    else:
+        segments = []
+        title = project_title or "HeroTake Cinematic Cut"
+        total_dur = 0.0
+
+    clean_title = title.replace("_", " ").replace("-", " ").title()
+    project_slug = get_project_slug(output_dir, title)
+    previews_dir = os.path.join(output_dir, "previews")
+
+    def _resolve_preview(seg, idx):
+        seq = int(seg.get("sequence") or (idx + 1))
+        role_u = str(seg.get("role", "")).upper()
+        stem = os.path.splitext(os.path.basename(seg.get("filename") or ""))[0]
+        st = round(float(seg.get("start_sec", 0.0)), 2)
+        en = round(float(seg.get("end_sec", st + float(seg.get("duration_sec", 2.0)))), 2)
+        if ("AAJ KI DISHA" in role_u or "INTRO SIGNATURE" in role_u) and os.path.exists(os.path.join(previews_dir, "cut_intro_signature.mp4")):
+            return "previews/cut_intro_signature.mp4"
+        if stem and os.path.exists(os.path.join(previews_dir, f"src_{stem}.mp4")):
+            return f"previews/src_{stem}.mp4#t={st},{en}"
+        if os.path.exists(os.path.join(previews_dir, f"cut_{seq:02d}.mp4")):
+            return f"previews/cut_{seq:02d}.mp4"
+        return ""
+
+    cue_items = []
+    spoken_count = 0
+    for idx, seg in enumerate(segments):
+        seq = int(seg.get("sequence") or (idx + 1))
+        role = str(seg.get("role") or f"Beat {seq}")
+        act = str(seg.get("audio_action") or "ambient")
+        raw_vo = str(seg.get("suggested_voiceover") or "").strip()
+        dur_sec = round(float(seg.get("duration_sec", 2.0)), 2)
+        tl_start = seg.get("record_timecode") or f"{float(seg.get('timeline_start_sec', 0.0)):.1f}s"
+        tl_end = seg.get("end_timecode") or f"{float(seg.get('timeline_end_sec', dur_sec)):.1f}s"
+
+        turns = []
+        mode = "spoken"
+        if seq <= 7 or "MUSIC ONLY" in str(seg.get("vocal_tone", "")).upper():
+            if not raw_vo:
+                mode = "music_only"
+        if seq == 8 and not raw_vo:
+            mode = "title_slate"
+        if act == "spotlight_lcut" or "[LIVE CANDID BANTER" in raw_vo.upper():
+            mode = "lcut_banter"
+
+        if mode == "spoken":
+            vo_split = seg.get("vo_split") or []
+            if vo_split and isinstance(vo_split, list):
+                for t in vo_split:
+                    sp = str(t.get("speaker") or "Adarsha").strip()
+                    ln = str(t.get("line") or "").strip()
+                    if ln:
+                        turns.append({"speaker": sp, "track": t.get("track") or ("A4" if sp == "Divya" else "A5"), "line": ln})
+            elif "[Divya]:" in raw_vo and "[Adarsha]:" in raw_vo:
+                import re as _re
+                parts = _re.split(r"(\[(?:Divya|Adarsha)\]:)", raw_vo)
+                cur_sp = "Adarsha"
+                for pt in parts:
+                    pt_s = pt.strip()
+                    if pt_s == "[Divya]:":
+                        cur_sp = "Divya"
+                    elif pt_s == "[Adarsha]:":
+                        cur_sp = "Adarsha"
+                    elif pt_s and "[Both]" not in pt_s:
+                        turns.append({"speaker": cur_sp, "track": "A4" if cur_sp == "Divya" else "A5", "line": pt_s})
+            elif raw_vo:
+                sp = "Divya" if "[Divya]" in raw_vo else "Adarsha"
+                clean_vo = raw_vo.replace("[Divya]:", "").replace("[Adarsha]:", "").replace("[Both]:", "").replace("[speed-ramp beat]", "").strip()
+                if clean_vo:
+                    turns.append({"speaker": sp, "track": "A4" if sp == "Divya" else "A5", "line": clean_vo})
+            else:
+                mode = "music_only"
+
+        if mode == "spoken" and turns:
+            spoken_count += 1
+            speakers_in_cue = sorted(list({t["speaker"] for t in turns}))
+        else:
+            speakers_in_cue = []
+
+        cue_items.append({
+            "idx": idx,
+            "seq": seq,
+            "code": f"B{seq:02d}",
+            "role": role,
+            "mode": mode,
+            "speakers": speakers_in_cue,
+            "turns": turns,
+            "vocal_tone": str(seg.get("vocal_tone") or "Warm Conversational"),
+            "cadence_direction": str(seg.get("cadence_direction") or "Speak naturally at ~135 WPM (1.0x regular pace — video adapts to your voice)"),
+            "visual_description": str(seg.get("visual_description") or ""),
+            "location": str(seg.get("location") or ""),
+            "bgm_cue": str(seg.get("bgm_cue") or ""),
+            "tc": f"{tl_start} -> {tl_end}",
+            "dur_sec": dur_sec,
+            "src_win": f"{seg.get('filename', '')} ({seg.get('start_sec', 0)}s - {seg.get('end_sec', dur_sec)}s)",
+            "preview_src": _resolve_preview(seg, idx),
+        })
+
+    cues_json = json.dumps(cue_items, ensure_ascii=False)
+    esc_title = _html.escape(clean_title)
+    esc_slug = _html.escape(project_slug)
+
+    html_studio = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{esc_title} — Conversational Teleprompter</title>
+  <style>
+    :root {{
+      --bg: #0b0e14;
+      --surface: #131823;
+      --surface-2: #192030;
+      --border: #283247;
+      --text: #e2e8f0;
+      --text-strong: #ffffff;
+      --muted: #94a3b8;
+      --gold: #fbbf24;
+      --divya: #f472b6;
+      --adarsha: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+    }}
+    @media (prefers-color-scheme: light) {{
+      :root {{
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-2: #f1f5f9;
+        --border: #cbd5e1;
+        --text: #1e293b;
+        --text-strong: #0f172a;
+        --muted: #64748b;
+        --gold: #d97706;
+        --divya: #db2777;
+        --adarsha: #0284c7;
+      }}
+    }}
+    * {{ box-sizing: border-box; }}
+    html, body {{
+      height: 100vh;
+      overflow: hidden;
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+    }}
+    header {{
+      flex-shrink: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }}
+    .brand-col {{ display: flex; align-items: center; gap: 10px; min-width: 0; }}
+    .studio-badge {{
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--gold);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }}
+    h1 {{ margin: 0; font-size: 15px; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }}
+    .controls-row {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+    .pill-btn {{
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }}
+    .pill-btn:hover {{ border-color: var(--gold); }}
+    .pill-btn.active {{ background: rgba(251, 191, 36, 0.18); color: var(--gold); border-color: var(--gold); }}
+    .btn-rec {{
+      background: var(--red);
+      color: #fff;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 7px;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }}
+    .btn-rec.recording {{ animation: pulse 1.1s infinite; }}
+    @keyframes pulse {{
+      0%, 100% {{ box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }}
+      50% {{ box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }}
+    }}
+    .meter-wrap {{
+      width: 90px;
+      height: 10px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }}
+    .meter-fill {{
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #10b981, #fbbf24, #ef4444);
+      transition: width 0.06s linear;
+    }}
+    .col-headers {{
+      flex-shrink: 0;
+      max-width: 1280px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 8px 20px 4px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }}
+    .speaker-col-hdr {{
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }}
+    .speaker-col-hdr.adarsha {{ background: rgba(56, 189, 248, 0.12); color: var(--adarsha); border: 1px solid rgba(56, 189, 248, 0.3); }}
+    .speaker-col-hdr.divya {{ background: rgba(244, 114, 182, 0.12); color: var(--divya); border: 1px solid rgba(244, 114, 182, 0.3); }}
+    .prompter-scroll {{
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      scroll-behavior: auto;
+      padding: 10px 20px 45vh;
+    }}
+    .prompter-track {{
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }}
+    .turn-row {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: center;
+      opacity: 0.62;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      cursor: pointer;
+    }}
+    .turn-row.active {{ opacity: 1; }}
+    .turn-row:hover {{ opacity: 0.92; }}
+    .bubble {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      position: relative;
+    }}
+    .turn-row.active .bubble.adarsha {{
+      border-color: var(--adarsha);
+      border-left: 5px solid var(--adarsha);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.14);
+    }}
+    .turn-row.active .bubble.divya {{
+      border-color: var(--divya);
+      border-right: 5px solid var(--divya);
+      box-shadow: 0 0 24px rgba(244, 114, 182, 0.14);
+    }}
+    .bubble-meta {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      gap: 8px;
+    }}
+    .beat-pill {{
+      font-weight: 800;
+      color: var(--gold);
+      background: rgba(251, 191, 36, 0.12);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }}
+    .speech-text {{
+      width: 100%;
+      background: transparent;
+      border: 1px dashed transparent;
+      border-radius: 6px;
+      color: var(--text-strong);
+      font-family: Georgia, 'Segoe UI', serif;
+      font-size: clamp(19px, 2.35vw, 27px);
+      line-height: 1.42;
+      font-weight: 600;
+      padding: 2px 4px;
+      resize: none;
+      overflow: hidden;
+    }}
+    .speech-text:focus {{ outline: none; border-color: var(--gold); background: rgba(0,0,0,0.12); }}
+    .pause-divider {{
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 6px 12px;
+      border: 1px dashed var(--border);
+      border-radius: 999px;
+      margin: 2px auto;
+      max-width: 560px;
+      background: var(--surface);
+    }}
+    .pause-divider.lcut {{ color: var(--gold); border-color: rgba(251, 191, 36, 0.35); }}
+    .mic-warning {{
+      display: none;
+      background: rgba(239, 68, 68, 0.14);
+      border-bottom: 1px solid rgba(239, 68, 68, 0.4);
+      padding: 6px 16px;
+      font-size: 12px;
+      text-align: center;
+    }}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand-col">
+      <span class="studio-badge">💬 COUPLE TELEPROMPTER</span>
+      <h1>{esc_title}</h1>
+    </div>
+    <div class="controls-row">
+      <select id="mic-select" class="pill-btn" style="max-width:155px;" title="Select Microphone Input"></select>
+      <div class="meter-wrap" title="Live Mic Level"><div class="meter-fill" id="session-meter"></div></div>
+      <button type="button" id="session-rec-btn" class="btn-rec" onclick="toggleSessionRecord()">⏺️ Record Conversation</button>
+      <span id="session-timer" style="font-family:monospace; font-size:12.5px; font-weight:700;">00:00.0</span>
+      <audio id="session-player" controls style="display:none; height:28px; max-width:180px;"></audio>
+      <a id="session-dl-wav" class="pill-btn" style="display:none; color:var(--green); border-color:var(--green);">💾 Save WAV</a>
+      <button type="button" id="session-dl-json" class="pill-btn" style="display:none;" onclick="downloadSessionMarkers()">📋 Timestamps</button>
+      <button type="button" id="scroll-btn" class="pill-btn" onclick="toggleAutoScroll()">▶ Auto-Scroll</button>
+      <label class="pill-btn" style="cursor:default; gap:4px;" title="Scroll Speed">
+        <span>Speed</span>
+        <input id="speed-slider" type="range" min="0.5" max="1.6" step="0.1" value="1.0" style="width:62px;" oninput="onSpeedChange(this.value)" />
+        <span id="speed-val">1.0x</span>
+      </label>
+      <button type="button" class="pill-btn" onclick="changeFontSize(-2)">A-</button>
+      <button type="button" class="pill-btn" onclick="changeFontSize(2)">A+</button>
+      <label class="pill-btn"><input type="checkbox" id="show-pauses-chk" checked onchange="renderScript()" /> Show Music/L-Cuts</label>
+      <button type="button" class="pill-btn" onclick="downloadVoDraftJson()" title="Downloads {esc_slug}_vo_draft_notes.json">💾 Save Edits</button>
+      <a href="storyboard_dashboard.html" class="pill-btn">🎬 Cuts &larr;</a>
+    </div>
+  </header>
+
+  <div id="mic-warning" class="mic-warning">
+    Microphone capture unavailable on <code>file://</code> — serve locally (<code>python -m http.server 8765</code>) or record in Windows Sound Recorder while reading this teleprompter!
+  </div>
+
+  <div class="col-headers">
+    <div class="speaker-col-hdr adarsha"><span>👨 ADARSHA</span><span>Track A5</span></div>
+    <div class="speaker-col-hdr divya"><span>👩 DIVYA</span><span>Track A4</span></div>
+  </div>
+
+  <div id="prompter-scroll" class="prompter-scroll">
+    <div id="prompter-track" class="prompter-track"></div>
+  </div>
+
+  <script>
+    const PROJECT_SLUG = "{esc_slug}";
+    const PROJECT_TITLE = "{esc_title}";
+    const ALL_CUES = {cues_json};
+    const STORAGE_KEY = "herotake_vostudio_" + PROJECT_SLUG;
+
+    let fontSizePx = null;
+    let activeTurnIdx = 0;
+    let autoScrolling = false;
+    let scrollSpeed = 1.0;
+    let rafId = null;
+    let lastTs = 0;
+
+    const savedState = (() => {{
+      try {{ return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{{}}"); }} catch {{ return {{}}; }}
+    }})();
+    if (!savedState.edits) savedState.edits = {{}};
+    if (savedState.fontSize) fontSizePx = savedState.fontSize;
+
+    function persistState() {{
+      savedState.fontSize = fontSizePx;
+      try {{ localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState)); }} catch {{}}
+    }}
+
+    function encodePcmWav(chunks, sampleRate) {{
+      let totalLen = 0;
+      for (const c of chunks) totalLen += c.length;
+      const buf = new ArrayBuffer(44 + totalLen * 2);
+      const view = new DataView(buf);
+      const wStr = (off, str) => {{ for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); }};
+      wStr(0, 'RIFF'); view.setUint32(4, 36 + totalLen * 2, true);
+      wStr(8, 'WAVE'); wStr(12, 'fmt ');
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      wStr(36, 'data'); view.setUint32(40, totalLen * 2, true);
+      let off = 44;
+      for (const ch of chunks) {{
+        for (let i = 0; i < ch.length; i++) {{
+          const s = Math.max(-1, Math.min(1, ch[i]));
+          view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          off += 2;
+        }}
+      }}
+      return new Blob([buf], {{ type: 'audio/wav' }});
+    }}
+
+    let activeMic = null;
+    async function populateMicList() {{
+      try {{
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        const sel = document.getElementById('mic-select');
+        if (!sel) return;
+        const cur = sel.value;
+        sel.innerHTML = '';
+        devs.filter(d => d.kind === 'audioinput').forEach((d, i) => {{
+          const opt = document.createElement('option');
+          opt.value = d.deviceId;
+          opt.text = d.label || `Microphone ${{i + 1}}`;
+          sel.appendChild(opt);
+        }});
+        if (cur) sel.value = cur;
+      }} catch {{}}
+    }}
+    populateMicList();
+
+    async function ensureMic() {{
+      const sel = document.getElementById('mic-select');
+      const wantedId = sel && sel.value ? sel.value : undefined;
+      if (activeMic && activeMic.deviceId === wantedId) return activeMic;
+      if (activeMic) {{
+        try {{ activeMic.stream.getTracks().forEach(t => t.stop()); activeMic.ctx.close(); }} catch {{}}
+        activeMic = null;
+      }}
+      try {{
+        const audioCfg = wantedId ? {{ deviceId: {{ exact: wantedId }}, echoCancellation: true, noiseSuppression: true }} : {{ echoCancellation: true, noiseSuppression: true }};
+        const stream = await navigator.mediaDevices.getUserMedia({{ audio: audioCfg }});
+        await populateMicList();
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        const zeroGain = ctx.createGain();
+        zeroGain.gain.value = 0;
+        src.connect(proc);
+        proc.connect(zeroGain);
+        zeroGain.connect(ctx.destination);
+        activeMic = {{ deviceId: wantedId, stream, ctx, proc, chunks: null }};
+        proc.onaudioprocess = (e) => {{
+          const inp = e.inputBuffer.getChannelData(0);
+          if (activeMic.chunks) activeMic.chunks.push(new Float32Array(inp));
+          let sum = 0;
+          for (let i = 0; i < inp.length; i++) sum += inp[i] * inp[i];
+          const pct = Math.min(100, Math.round(Math.sqrt(sum / inp.length) * 550));
+          const sm = document.getElementById('session-meter');
+          if (sm) sm.style.width = pct + '%';
+        }};
+        return activeMic;
+      }} catch (err) {{
+        document.getElementById('mic-warning').style.display = 'block';
+        throw err;
+      }}
+    }}
+
+    let sessionRecording = false;
+    let sessionStartMs = 0;
+    let sessionTimerId = null;
+    let sessionMarks = [];
+    let lastSessionUrl = null;
+
+    async function toggleSessionRecord() {{
+      const btn = document.getElementById('session-rec-btn');
+      const dlWav = document.getElementById('session-dl-wav');
+      const dlJson = document.getElementById('session-dl-json');
+      const player = document.getElementById('session-player');
+      if (sessionRecording && activeMic) {{
+        sessionRecording = false;
+        clearInterval(sessionTimerId);
+        const blob = encodePcmWav(activeMic.chunks || [], activeMic.ctx.sampleRate);
+        activeMic.chunks = null;
+        if (lastSessionUrl) URL.revokeObjectURL(lastSessionUrl);
+        lastSessionUrl = URL.createObjectURL(blob);
+        player.src = lastSessionUrl;
+        player.style.display = 'inline-block';
+        dlWav.href = lastSessionUrl;
+        dlWav.download = `${{PROJECT_SLUG}}_Human_VO_Session.wav`;
+        dlWav.style.display = 'inline-flex';
+        dlJson.style.display = 'inline-flex';
+        btn.classList.remove('recording');
+        btn.innerText = '⏺️ Record Again';
+        if (autoScrolling) toggleAutoScroll();
+        return;
+      }}
+      const mic = await ensureMic();
+      if (mic.ctx.state === 'suspended') await mic.ctx.resume();
+      mic.chunks = [];
+      sessionRecording = true;
+      sessionStartMs = Date.now();
+      sessionMarks = [];
+      dlWav.style.display = 'none';
+      dlJson.style.display = 'none';
+      player.style.display = 'none';
+      btn.classList.add('recording');
+      btn.innerText = '⏹️ Stop Recording';
+      sessionTimerId = setInterval(() => {{
+        const s = (Date.now() - sessionStartMs) / 1000;
+        const mm = String(Math.floor(s / 60)).padStart(2, '0');
+        const ss = (s % 60).toFixed(1).padStart(4, '0');
+        document.getElementById('session-timer').innerText = `${{mm}}:${{ss}}`;
+      }}, 100);
+      if (!autoScrolling) toggleAutoScroll();
+    }}
+
+    function downloadSessionMarkers() {{
+      const payload = {{ project_slug: PROJECT_SLUG, project_title: PROJECT_TITLE, marks: sessionMarks, edits: savedState.edits, timestamp: new Date().toISOString() }};
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {{ type: 'application/json' }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${{PROJECT_SLUG}}_vo_session_markers.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }}
+
+    function downloadVoDraftJson() {{
+      const payload = {{ project_slug: PROJECT_SLUG, project_title: PROJECT_TITLE, script_edits: savedState.edits, timestamp: new Date().toISOString() }};
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {{ type: 'application/json' }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${{PROJECT_SLUG}}_vo_draft_notes.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }}
+
+    function autoGrow(ta) {{
+      ta.style.height = 'auto';
+      ta.style.height = ta.scrollHeight + 'px';
+    }}
+
+    function changeFontSize(delta) {{
+      if (fontSizePx === null) fontSizePx = 24;
+      fontSizePx = Math.max(16, Math.min(38, fontSizePx + delta));
+      document.querySelectorAll('.speech-text').forEach(ta => {{
+        ta.style.fontSize = fontSizePx + 'px';
+        autoGrow(ta);
+      }});
+      persistState();
+    }}
+
+    function onSpeedChange(val) {{
+      scrollSpeed = parseFloat(val) || 1.0;
+      document.getElementById('speed-val').innerText = scrollSpeed.toFixed(1) + 'x';
+    }}
+
+    function toggleAutoScroll() {{
+      const btn = document.getElementById('scroll-btn');
+      autoScrolling = !autoScrolling;
+      if (autoScrolling) {{
+        btn.classList.add('active');
+        btn.innerText = '⏸️ Pause Scroll';
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(stepScroll);
+      }} else {{
+        btn.classList.remove('active');
+        btn.innerText = '▶ Auto-Scroll';
+        if (rafId) cancelAnimationFrame(rafId);
+      }}
+    }}
+
+    function stepScroll(now) {{
+      if (!autoScrolling) return;
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      const scroller = document.getElementById('prompter-scroll');
+      scroller.scrollTop += 34 * scrollSpeed * dt;
+      updateActiveRowByScroll();
+      rafId = requestAnimationFrame(stepScroll);
+    }}
+
+    function updateActiveRowByScroll() {{
+      const scroller = document.getElementById('prompter-scroll');
+      const midY = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.36;
+      const rows = document.querySelectorAll('.turn-row');
+      let best = null, bestDist = Infinity;
+      rows.forEach((r, idx) => {{
+        const rc = r.getBoundingClientRect();
+        const dist = Math.abs((rc.top + rc.bottom) / 2 - midY);
+        if (dist < bestDist) {{ bestDist = dist; best = r; activeTurnIdx = idx; }}
+      }});
+      rows.forEach(r => r.classList.toggle('active', r === best));
+    }}
+
+    function renderScript() {{
+      const track = document.getElementById('prompter-track');
+      const showPauses = document.getElementById('show-pauses-chk').checked;
+      track.innerHTML = '';
+
+      let turnCounter = 0;
+      ALL_CUES.forEach(cue => {{
+        if (cue.mode !== 'spoken' || !cue.turns.length) {{
+          if (!showPauses) return;
+          const div = document.createElement('div');
+          div.className = 'pause-divider' + (cue.mode === 'lcut_banter' ? ' lcut' : '');
+          const lbl = cue.mode === 'lcut_banter'
+            ? `🎙️ ${{cue.code}} (${{cue.dur_sec}}s) — LIVE CAMERA BANTER (Stay Silent)`
+            : (cue.mode === 'title_slate' ? `🎬 ${{cue.code}} (${{cue.dur_sec}}s) — OPTION 3 TITLE SLATE` : `🎵 ${{cue.code}} (${{cue.dur_sec}}s) — MUSIC ONLY`);
+          div.innerText = lbl;
+          track.appendChild(div);
+          return;
+        }}
+
+        cue.turns.forEach((t, tIdx) => {{
+          const key = `${{cue.seq}}_${{tIdx}}`;
+          const val = savedState.edits[key] !== undefined ? savedState.edits[key] : t.line;
+          const isDivya = t.speaker === 'Divya';
+          const row = document.createElement('div');
+          row.className = 'turn-row' + (turnCounter === 0 ? ' active' : '');
+          const myIdx = turnCounter++;
+
+          const bubbleHtml = `
+            <div class="bubble ${{isDivya ? 'divya' : 'adarsha'}}">
+              <div class="bubble-meta">
+                <span><span class="beat-pill">${{cue.code}}</span> &bull; ${{cue.vocal_tone}}</span>
+                <span>${{cue.dur_sec}}s cut</span>
+              </div>
+              <textarea class="speech-text" rows="1" style="${{fontSizePx ? `font-size:${{fontSizePx}}px;` : ''}}"></textarea>
+            </div>
+          `;
+          row.innerHTML = isDivya ? `<div></div>${{bubbleHtml}}` : `${{bubbleHtml}}<div></div>`;
+          const ta = row.querySelector('textarea');
+          ta.value = val;
+          ta.oninput = () => {{
+            savedState.edits[key] = ta.value;
+            persistState();
+            autoGrow(ta);
+          }};
+          row.onclick = () => {{
+            document.querySelectorAll('.turn-row').forEach(r => r.classList.remove('active'));
+            row.classList.add('active');
+            activeTurnIdx = myIdx;
+            if (sessionRecording) {{
+              sessionMarks.push({{ seq: cue.seq, code: cue.code, speaker: t.speaker, offset_sec: Number(((Date.now() - sessionStartMs) / 1000).toFixed(2)) }});
+            }}
+            row.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+          }};
+          track.appendChild(row);
+          setTimeout(() => autoGrow(ta), 0);
+        }});
+      }});
+    }}
+
+    document.getElementById('prompter-scroll').addEventListener('scroll', updateActiveRowByScroll);
+    document.addEventListener('keydown', (e) => {{
+      if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;
+      if (e.key === ' ') {{ e.preventDefault(); toggleAutoScroll(); }}
+    }});
+
+    renderScript();
+  </script>
+</body>
+</html>
+"""
+    with open(vo_out_path, "w", encoding="utf-8") as vf:
+        vf.write(html_studio)
+    return vo_out_path
 
 
 def save_narrative_assets(script_data, output_dir):

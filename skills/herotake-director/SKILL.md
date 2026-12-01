@@ -69,6 +69,10 @@ flowchart TD
 HeroTake operates on an interactive, human-in-the-loop editorial protocol with **two-stage creative checkpoints in Phase 1 (Clips First, Script Second)**:
 
 #### 📸 Phase 1A: Multi-Vector Take Perception & Interactive Clip Dashboard
+0. **The Storyboard-First Visual Inspection Law (MANDATORY)**:
+   - When inspecting, auditing, or retrimming any clip, the Director **MUST ALWAYS inspect the pre-extracted Storyboard Sheets** (`temp_keyframes/clip_XX_storyboard_partYY.jpg` or 48/96-cell contact sheets) **FIRST**.
+   - A single storyboard sheet reveals 15 to 24 seconds of visual progression at 2–4 FPS in one glance—instantly exposing rehearsal takes, camera movements, and visual apexes across all cells.
+   - **NEVER bypass storyboard sheets to extract and read loose individual frame files one by one.** Only sample individual frames if a specific micro-sub-second moment strictly requires it.
 1. **Storyboard & Signal Extraction**:
    - Run `herotake extract_keyframes --dir "<MEDIA_FOLDER>"` (or alias `herotake extract`) to extract **Ultra 96-cell storyboard contact sheets (24.0s @ 4 FPS / 1920px canvas)** and run the multi-vector shot perception scanner, **defaulting to 4 FPS (250ms cadence) and Ultra density everywhere**.
 2. **Multi-Vector Best Take Scoring ($V_{\text{total}})**:
@@ -77,10 +81,12 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
    - **Acoustic Context Vector ($V_{\text{acoustic}} \approx 0.20$)**: Dialogue clarity, foley crispness, and Tri-Vector categorization (Type 1 Mute noise, Type 2 Foley Dip, Type 3 Candid L-Cut).
 3. **Candidate Selection & Alternates Matrix**:
    - Groups candidates into the narrative beat structure and identifies the **Primary Recommended Cut** and the **Best Alternate Takes** for every beat.
-4. **Compile Interactive Clip Dashboard (`storyboard_dashboard.html`) FIRST**:
-   - Compiles `storyboard_dashboard.html` in **Phase 1A: Clip Selection Mode** *before* generating the voiceover script!
-   - **Playable Video Preview Mandate**: Always automatically generates fast browser-compatible trimmed MP4 video preview clips (`previews/cut_{seq}.mp4`), candidate alternate take clips (`previews/alt_{seq}_{idx}.mp4`), and the full master sequence preview reel (`previews/full_preview_reel.mp4`).
-   - **Interactive Take Carousel & Alternate Swapper**: Every card features an interactive horizontal take carousel with take tabs (`★ Primary Cut`, `🔄 Alt 1`, `🔄 Alt 2`). Clicking an alternate candidate take smoothly scrolls right to that take's card/player and provides a one-click `[⇄ Use This Alternate Take]` button that immediately updates active cut selection and notes.
+4. **Compile Interactive Clip Dashboard (`storyboard_dashboard.html`) FIRST Using Saved NLE Studio Template**:
+   - Compiles `<PROJECT_DIR>/storyboard_dashboard.html` via `herotake.narrative_engine.generate_storyboard_dashboard` (Phase 1A: Clip Selection Mode) *before* generating the voiceover script!
+   - **Saved Standard Template Capabilities**: 3-Zone NLE Studio workspace, side-by-side Primary vs. Alternate take preview pane, automatic browser Light/Dark theme, location & details panel, always-visible Director Note, full-source scrubbing proxies (`previews/src_<stem>.mp4`) with live dual-handle Start/End trim sliders and `↺ Reset`, automatic `localStorage` + `window.name` refresh persistence, and `updated_segments` JSON export (`notes.json`).
+   - **Playable Video Preview Mandate**: `ensure_preview_clips` automatically generates full-source scrubbing proxies (`previews/src_<stem>.mp4`), trimmed primary previews (`previews/cut_{seq}.mp4`), candidate alternate previews (`previews/alt_{seq}_{idx}.mp4`), and `previews/full_preview_reel.mp4` directly in `<PROJECT_DIR>/previews/`.
+   - **Interactive Take Carousel & Alternate Swapper**: Clicking an alternate take previews it side-by-side and provides a one-click `[⇄ Use This Alternate Take]` button that immediately updates active cut selection and notes.
+   - **Single Canonical Folder URL Mandate**: ALWAYS generate `storyboard_dashboard.html` inside the active `<PROJECT_DIR>/` folder alongside `selected_segments.json` and `previews/`, and ONLY share that single `file:///<PROJECT_DIR>/storyboard_dashboard.html` URL with the creator. **NEVER** create or share a duplicate dashboard file in `.gemini/.../brain/` (`clip_selection_dashboard.html`) or any other directory.
    - Saves `selected_segments.json` in the project directory.
 
 ---
@@ -94,9 +100,9 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
      * Primary Selected Clip (`filename`, `in_point`, `out_point`, duration, aesthetic score)
      * Key Strengths & Visual Rationale (why this take won)
      * Best Alternate Take (`filename`, timecode, score) for instant creator swapping
-2. **Deliver the Interactive Clip Dashboard (`storyboard_dashboard.html`)**:
-   - Deliver the clickable local link to `storyboard_dashboard.html` (`file:///...`).
-   - The creator opens the dashboard to visually preview each shot, check durations, inspect candidate alternates, and click `[Approve Clip ✓]` or `[Swap Take ↺]`.
+2. **Deliver the Single Episode-Folder Dashboard URL (`storyboard_dashboard.html`)**:
+   - Deliver **only** the clickable local link to `<PROJECT_DIR>/storyboard_dashboard.html` (`file:///<PROJECT_DIR>/storyboard_dashboard.html`). Never give a different/artifact URL.
+   - The creator opens the dashboard to visually scrub & trim clips, check details, inspect alternates side-by-side, and click `[✓ Approve Clip]`, `[✕ Request Alternate / Trim]`, or `[⇄ Use This Alternate Take]`.
 3. **Collaborative Creator Check-in**:
    - Prompt the creator:
      > *"I have audited your raw takes and assembled the visual cut sequence across all beats. You can preview the selected clips and alternates in [storyboard_dashboard.html](file:///<PROJECT_DIR>/storyboard_dashboard.html). Let me know if you approve this sequence or want to swap any clips. Once you confirm the visual cuts, I will synthesize the cinematic voiceover script perfectly synchronized to your approved shots!"*
@@ -108,8 +114,9 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
 #### 🎙️ Phase 1B: Synchronized Voiceover Script Synthesis & Teleprompter
 1. **Synthesize Synchronized Voiceover Script (`narrative_script.md`)**:
    - Only after clips are confirmed, synthesize `narrative_script.md` tailored specifically to the approved visuals, actions, and exact second durations. This guarantees 100% synchronization and eliminates rewritten scripts.
-2. **Update Teleprompter Dashboard**:
-   - Re-render `storyboard_dashboard.html` into **Phase 1B: Teleprompter Mode**, displaying the voiceover lines in high-contrast teleprompter typography.
+   - **Strict Natural Pace & Token Budget Law**: Target **130–138 WPM** (`~2.25 words/sec`) for `1.0x` natural conversational delivery (`max_words = floor(duration_sec * 2.25)`, `max_tokens ≈ round(duration_sec * 3.3)` for Hinglish/English subword tokenization). Never over-pack dense lines into short cuts; if a spoken beat needs more words, extend the `V1` clip trim to match natural speech.
+2. **Update Teleprompter Dashboard & Dedicated Voiceover Studio (`voiceover_studio.html`)**:
+   - Re-render `storyboard_dashboard.html` into **Phase 1B: Teleprompter Mode**, AND compile a dedicated distraction-free **`<PROJECT_DIR>/voiceover_studio.html`** teleprompter & voiceover recording screen (linked prominently from `storyboard_dashboard.html`) with large script typography, speaker filters, L-cut/music-only skip markers, live mic recording, and playback review.
 
 ---
 
@@ -129,8 +136,8 @@ HeroTake operates on an interactive, human-in-the-loop editorial protocol with *
        - **🌊 Tokyo Cobalt**: White + Electric Cyan Blue (`#00E5FF`)
        - **🌿 Western Ghats**: Ivory Milk (`#F8FAF0`) + Emerald Mint (`#00F59B`)
      * Capture creator's confirmation (preset name, overlap tuck amount, halo blur).
-3. **Voiceover Ingestion**:
-   - Prompt creator to record human voiceover reading from the teleprompter (`voiceover.wav` / `vo.wav`).
+3. **Voiceover Ingestion & Mandatory Pre-Resolve Human Check**:
+   - Prompt creator to record human voiceover at natural `1.0x` pace reading from `voiceover_studio.html` (`voiceover.wav` / `vo.wav` or per-cut takes). Even when asked to generate the final Resolve edit, NEVER silently substitute AI/TTS voices — ALWAYS verify human VO is ready or ask the creator first.
 4. **Transition to Phase 2 (DaVinci Resolve Assembly)**:
    - Enforce the selected overlay design across all timeline text elements (titles, hook badges, lower thirds) using:
      * **Editorial Tuck Overlap**: Line 1 Serif Italic descenders overlapping Line 2 by ~16px (`Line Spacing: 0.780 – 0.820` or Track V2 / V1 dual-layering).
@@ -379,14 +386,9 @@ When communicating with the `davinci-resolve` MCP server:
 ---
 
 ## 🖥️ Offline Interchange Fallback (FCPXML 1.10 & EDL Markers)
-If DaVinci Resolve is not running or operating in an offline environment:
-- Do **not** fail or halt.
-- Automatically compile the complete offline interchange bundle:
-  * `project_timeline.fcpxml` (FCPXML 1.10 interchange with sample-accurate cuts and track lanes)
-  * `project_markers.edl` (Fairlight CMX 3600 audio and color markers)
-  * Subtitle track `.srt`
-  * Pre-rendered alpha HUD overlays (`overlays/`)
-- Deliver direct clickable links and instruct the creator to import via `Alt+A` / `File -> Import -> Timeline...` inside DaVinci Resolve.
+If DaVinci Resolve Studio MCP is not connected:
+- **NEVER silently fall back to the old `Alt+A` / manual FCPXML route.**
+- **STOP and inform the creator** that Resolve Studio MCP is not connected, and **only** use the old `Alt+A` / manual FCPXML import route (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, `overlays/`) **after the creator explicitly confirms**.
 
 
 ---

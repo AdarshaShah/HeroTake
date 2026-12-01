@@ -1,0 +1,148 @@
+# Video Editing & Workspace Directorial Rules
+
+Whenever the user asks to edit videos, create a short/reel, or assemble footage in this workspace:
+
+1. **Activate HeroTake Directorial Workflow & Multi-Vector Perception**:
+   - Follow the `/herotake-director` skill workflow for all timeline assembly, multi-vector shot auditing, surroundings-aware 3D overlays, canonical menu audits, and DaVinci Resolve Studio operations.
+   - **Multi-Vector Shot Selection Engine (Visual-First Law)**:
+     - **Visuals Lead**: Visual aesthetics, framing, motion stability, lighting, and facial/emotional micro-moments are the primary drivers of shot selection ($w_{\text{visual}} \approx 0.60$).
+     - **Default 4 FPS & Ultra 96-Cell Storyboards Everywhere**: All computer vision audits, aesthetic peak detection, and contact sheet storyboard extractions default strictly to **4 frames per second (4 FPS / 0.25s cadence)** and **Ultra Density (96 cells per page = 24.0s @ 1920px canvas)**. This guarantees capturing the true apex of human facial micro-expressions (smiles, laughs, reactions) and eliminates blinks or awkward mid-word frames while preserving comprehensive 24-second timeline coverage per sheet.
+     - **Audio is an Informative Vector, NOT the Decision Factor or Veto**: Audio telemetry (speech clarity, laughter, Foley, room tone) serves as an acoustic feature vector ($w_{\text{acoustic}} \approx 0.25$).
+     - **Zero Silence Penalty**: Pure visual B-roll, nature ambiance, and visual holding poses with silence or room tone receive full neutral acoustic baselines (82.0) with zero penalty. Trailing silence after speech must NEVER truncate visual action or label a take as "aborted".
+     - **B-Roll Spoken Discussion Tri-Vector Alignment**:
+       * **Type 1: Production Noise & Accidental Chatter** (cameraman breathing, "is it recording?", gimbal handling) $\to$ **Mute Track A2** ($-\infty\text{ dB}$, EDL marker: `🔇 MUTE CAMERA MIC`). Studio Voiceover (A1) and Music (A3) drive cleanly.
+       * **Type 2: Environmental / Diegetic Dialogue** (street vendor calls, waiter, crowd murmur, temple chanting) $\to$ **Dip Track A2 to $-15\text{ dB}$** (EDL marker: `🍃 DIEGETIC FOLEY (-15dB)`) under Voiceover to add sensory atmospheric realism without competing with narration.
+       * **Type 3: Candid Banter & Organic Reactions (L-Cut / J-Cut Gold)** (spontaneous couple laughter, genuine jokes, unscripted reactions while filming B-roll) $\to$ **Spotlight on Track A2 at $0\text{ dB}$** (EDL marker: `🎙️ CANDID BANTER (L-Cut)`). **Pause/duck studio Voiceover (A1)** so the raw couple chemistry is featured unobstructed while visuals remain on the scenic B-roll.
+   - **Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)**:
+     * **🛑 Breakpoint 1A: Interactive Clip Selection Dashboard (BEFORE Script Generation)**:
+       - Before synthesizing the voiceover script and before recording audio, compile `<PROJECT_DIR>/storyboard_dashboard.html` in **Phase 1A Clip Selection Mode** (with embedded HTML5 `<video>` players, full-source scrubbing proxies `previews/src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, and `full_preview_reel.mp4`).
+       - **Single Episode-Folder Link Law**: Always compile and share ONLY the single `file:///<PROJECT_DIR>/storyboard_dashboard.html` URL inside `AI_Projects/<Project_Name>/`. Never create or share duplicate dashboard links in `.gemini/brain/`.
+       - **Bake-In Algorithmic Go / No-Go Pre-Flight Feasibility Scorecard Directly into Dashboard**:
+         * Predictive viral retention feasibility score (0–100%) and verdict badge embedded prominently at the very top of `storyboard_dashboard.html` so the creator never needs to open or refer to another file.
+         * Evaluates the 5 Retention Vectors:
+           1. **Hook Viability (35% weight)**: Cut 01 aesthetic score, duration (<2.5s), and immediate sensory action/anchor in the first 2 seconds.
+           2. **Focal Length Diversity (25% weight)**: Balanced distribution across Macro/ECU, Close-Up, Wide, and Medium to eliminate single-angle boredom.
+           3. **Sensory Foley / Sound Potential (15% weight)**: Detection of acoustic sizzles, crunches, pops, cheese stretches, or live candid couple banter.
+           4. **Narrative Arc Coherence (15% weight)**: Clear 5-stage transformation (Hook → Location/Vibe → Kitchen/Craft → Hero Dish → Outro/Loop).
+           5. **Cut Density & Pacing Reserve (10% weight)**: Fast short-form pacing target (1.2s–2.2s avg cut tempo) across 10–18 candidate cuts.
+         * Visual Verdict Tiers:
+           - 🟢 **CLEAR GO (85–100%)**: Viral Velocity Prime — high conversion & completion odds. Proceed directly to voiceover synthesis.
+           - 🟡 **CONDITIONAL GO / PIVOT (65–84%)**: Viable foundation, but requires editorial compensation (speed ramp, tight 1.5s cuts, punchy Foley).
+           - 🔴 **NO-GO (<65%)**: Critical retention elements missing (weak hook or monotonous focal length). Recommend filming pickup shots before proceeding.
+       - **Updated Cut-List Source of Truth Law**: Once the creator approves clips, trims boundaries, or swaps takes (`notes.json`), ONLY the resulting updated cuts (`updated_segments`) may be used in all downstream stages. Pre-review trims, rejected clips, or replaced takes must never resurface.
+     * **🛑 Breakpoint 1B: Synchronized Voiceover Script, Teleprompter & Overlay Design Gate**:
+       - Only after the creator approves the visual clip selection is `narrative_script.md` synthesized, guaranteeing the voiceover script is 100% in sync with the confirmed clips, visual actions, and timings.
+       - **Strict Natural Pace & Token Budget Law**: Target **130–138 WPM** (`~2.25 words/sec`, `max_words = floor(duration_sec * 2.25)`) for natural `1.0x` conversational delivery. Never over-pack dense lines into short cuts.
+       - `storyboard_dashboard.html` updates to **Phase 1B Teleprompter Mode**, AND a dedicated distraction-free **`<PROJECT_DIR>/voiceover_studio.html`** teleprompter & recording studio is compiled.
+       - **Mandatory Overlay Selection Gate (Everyday + Gaming Cafe Matrix)**: During voiceover presentation and recording, ALWAYS ask the creator to select the overlay design style for the video based on the **Overlay Selector Matrix** (`Everyday Gold`, `Arcade Cafe`, `Road Trip`, `Acid Cyber`, `Quiet Luxury`, `Chili Bistro`, `Tokyo Cobalt`, `Western Ghats`). Display or link the interactive selector and capture the creator's choice (font pairing, colors, overlap tuck, and halo blur).
+       - **Mandatory Pre-Resolve Human VO Check**: The creator records human voiceover (`voiceover.wav` / `vo.wav`) at natural `1.0x` pace reading from `voiceover_studio.html` and confirms the overlay preset before moving to timeline assembly. NEVER silently substitute AI/TTS voices.
+   - For channel-specific episodes (e.g. *Disha Mil Hi Gayi*), also honor the channel profile in `profiles/channels/` and the local folder constitution in `Disha Mil Hi Gayi/GEMINI.md`.
+
+
+2. **Folder Structure Architecture & Raw Media Hygiene**:
+   - **Strict Two-Tier Directory Separation for All Projects**:
+     * **Tier 1: Raw Footage Folder (`Videos/<Channel>/<Project_Name>` or `Videos/<Project_Name>`)**:
+       - Contains **STRICTLY original raw camera files** (`VID...mp4`, raw card dumps).
+       - **Purge-Ready by Design**: The creator will delete this entire folder anytime to free up SSD space after shooting/editing.
+       - **Zero Generation Ingress**: NEVER write generated files, scripts, audio mixes, overlays, manifests, or exports into this raw media directory. It must remain 100% pure raw footage.
+     * **Tier 2: AI Projects Permanent Vault (`Videos/AI_Projects/<Project_Name>/`)**:
+       - **ALL AI-generated assets MUST be created and stored here exclusively**:
+         - Directorial plans (`directorial_plan.json`), narrative scripts (`narrative_script.md`, `narrative_script.json`)
+         - Subtitles (`*_subtitles.srt`), EDL markers, and project packages
+         - Audio mixes, stems, Foley, and voiceover (`vo_editing/`, `sfx_*.wav`, `master_audio_mix.wav`, `background_music.mp3`)
+         - Overlays & motion graphics (`overlays/`, transparent PNGs, ProRes MOVs, Fusion presets)
+         - Keyframe manifests, analysis reports, and deliverables (`Deliveries/`)
+       - All non-raw media imported into DaVinci Resolve MUST point directly to `AI_Projects/<Project_Name>/` so raw footage can be purged safely without causing "Media Offline" errors.
+   - **Drift Deprecated (No More Drift)**:
+     * Drift (and `.drift` project files) is completely retired and no longer used.
+     * Never generate, reference, or expect `.drift` files in any project.
+     * The sole and definitive NLE destination is **DaVinci Resolve Studio** via the live DaVinci Resolve Python Scripting API (`davinci-resolve` MCP).
+
+3. **DaVinci Resolve Studio Post-Voiceover Assembly Architecture**:
+   - **Work In-Place Mandate**:
+     * **Always edit directly in-place on the primary master timeline** (e.g. `Banerjeeolis_14Cut_Master`).
+     * Never create duplicate working timelines (e.g. `_FusionTitles`) that force DaVinci Resolve to invalidate and rebuild the entire project render cache.
+     * If a safety snapshot is needed, duplicate the prior state with a `_Backup` suffix, but keep the active master timeline as the primary working sequence.
+   - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve Studio**:
+     * **Primary Mode (Resolve Studio MCP)**: Connect via live MCP stdio to active DaVinci Resolve Studio, automatically creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline.
+     * **Offline Interchange Fallback (STOP & Ask First)**: If DaVinci Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML generation. **STOP and inform the creator**, and only generate the offline DaVinci Resolve Timeline Package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) after explicit creator confirmation.
+   - **Multi-Track Dialogue & Sound Hierarchy**:
+     * **Solo Voiceover Projects**:
+       - **Track A1**: Camera Scratch Audio (`Scratch_Audio_Muted`, muted)
+       - **Track A2**: Background Music Bed (`Background_Music`, ducked under speech)
+       - **Track A3**: Ambient Foley / Action SFX (`SFX_Crunch` / Foley)
+       - **Track A4**: Solo Voiceover / Story Spine (`Master_Dialogue_VO`)
+     * **Dual-Voiceover / Couple Banter Projects (MANDATORY DUAL-LAYER RULE)**:
+       - **Track A1**: `Scratch_Audio_Muted` (Phone camera scratch audio strictly muted to eliminate room chatter)
+       - **Track A2**: `Background_Music` (Ducked to -21dB during speech, swelling into loop seam)
+       - **Track A3**: `SFX_Crunch` / Foley cues (Action SFX aligned to first visual frames)
+       - **Track A4**: `VO_Divya` (Divya's dedicated voiceover layer with individual trimmed clips frame-aligned)
+       - **Track A5**: `VO_Adarsha` (Adarsha's dedicated voiceover layer with individual trimmed clips frame-aligned)
+       - **Track A6**: `VO_Master_Ref` (Muted safety reference master of the full conformed dialogue)
+     * **Individual Clip Granularity Mandate**: Never flatten dual dialogue into a single continuous track. Always place each speaker's lines as individual trimmed clips at their exact visual cut frame markers so the creator can adjust clip gain, Fairlight EQ, and timing independently.
+     * **Permanent Audio Recording Folder**: The latest user voiceover recording is always located at `C:\Users\91947\Documents\Sound Recordings`. Automatically discover and ingest from this folder.
+   - **Enforce Selected Overlay Design Across All Timeline Text Elements**:
+     * Apply the overlay preset confirmed by the creator at Breakpoint 1B across all titles, lower thirds, and hook text in DaVinci Resolve Text+:
+       - **Editorial Tuck Overlap**: Enforce tight line spacing (`Line Spacing: 0.780 – 0.820` or Track V2 / V1 dual-layering) so Line 1 italic descenders overlap Line 2 by ~16px for depth.
+       - **Gaming Café Diffuse Halo Shadow**: Shading Element 2 enabled with white/soft glow (`Softness: 16.0–18.0`, `Glow: 0.65`) + Element 3 ambient drop shadow (`Softness: 12.0`, `Opacity: 0.88`). Zero harsh comic-book outlines.
+
+
+4. **Dual-Platform Publishing Constitution (YouTube & Instagram) — Phase 4**:
+   - **Command Trigger**: Whenever the user commands *"publish this video"*, *"publish to channel"*, or *"publish"*:
+     - **Channel Resolution**:
+       * **Disha Mil Hi Gayi** (Travel, couple vlogs, road trips, lifestyle):
+         - Target Channel Key: `disha`
+         - **YouTube**: `@dishaMilHiGayi` via `youtube_upload_video(channel="disha", ...)`
+         - **Instagram**: `@dishamilhigayi` via `instagram_upload_reel(channel="disha", share_to_feed=True, ...)`
+       * **Chop Chop Ready** (Recipes, food, culinary, baking):
+         - Target Channel Key: `chopchop`
+         - **YouTube**: `@chopchopready` via `youtube_upload_video(channel="chopchop", ...)`
+         - **Instagram**: `@chop.chop.ready` via `instagram_upload_reel(channel="chopchop", share_to_feed=True, ...)`
+     - **Execution Pipeline (Review & Confirmation Gate)**:
+       1. Locate the master rendered `.mp4` video in the active project directory.
+       2. **Outputs**: Generate `youtube_social_package.md` freshly from the final locked cut (0 tokens wasted prematurely).
+       3. **Creator Action (Mandatory Review Gate)**:
+          - Present the 3 title options, description, tags, cover frame timestamp, and Instagram caption in chat with direct link to `youtube_social_package.md`.
+          - Wait for creator review, feedback, and confirmation (e.g. *"approved, upload"*, *"go with option 1"*).
+          - **NEVER upload automatically without explicit creator confirmation**.
+       4. **Actions**: Execute dual publishing across `youtube-studio` and `instagram-studio` MCP servers only after confirmation.
+       5. Confirm publication and return direct clickable URLs for both platforms.
+
+
+5. **Persistent Directorial Feedback Learner (Self-Improving Engine)**:
+   - **Continuous Memory Mandate**: Whenever the creator critiques an edit, requests adjustments, rejects a beat, or modifies pacing/sound/graphics in chat:
+     1. **Apply the Immediate Edit**: Modify the cut, timing, audio, or overlay in the active DaVinci Resolve timeline as requested.
+     2. **Perform Root-Cause Analysis (Reason, Not Just Fix)**: Determine the systemic editorial cause behind the user's critique (e.g. *"Why did the hook feel slow?"* $\to$ *"Static shot exceeded 0.8s without camera push-in"*).
+     3. **Commit Rule to Active Channel Profile**: Immediately update the active channel profile in `C:\Users\91947\HeroTake\profiles\channels/<channel>.md` under `## 🧠 Persistent Directorial Memory & Learned Rules`:
+        - Add the concrete rule under the appropriate category (`Visuals & Framing`, `Audio & Sound Design`, `Typography & Overlays`, or `Pacing & Retention`).
+        - Log the entry in the `Directorial Feedback Changelog` table with `Date`, `Episode / Project`, `Raw Creator Feedback`, `Root-Cause Analysis`, and `Crystallized Rule Committed`.
+     4. **Pre-Flight Ingestion**: Before assembling any future episode or draft, always load and strictly obey all active learned rules for that channel. Never repeat an editorial mistake once committed to memory.
+
+6. **Mandatory Laptop Hardware Performance Preset (Iris Xe & 4-Core CPU)**:
+   - **Enforce Preset Everywhere**: All newly initialized DaVinci Resolve projects, FCPXML imports, and bridge sync operations must enforce the `Laptop_IrisXe_FastVertical_60fps` configuration:
+     * **Timeline Format**: `720x1280 HD 720P @ 60fps` (Vertical resolution enabled) for zero-dropped-frame editing.
+     * **Optimized & Proxy Media**: `DNxHR SQ` (Resolution: `Half`), strictly avoiding ProRes HQ to protect SSD space and bus bandwidth.
+     * **Render Cache**: `DNxHR SQ` with `Smart` mode, background caching enabled after `3 seconds`.
+     * **Background Auto-Caching**: `Composites` and `Fusion Effects` caching strictly enabled in user mode.
+   - **Preset Asset Persistence**: Backed up at [Laptop_IrisXe_FastVertical_60fps.xml](file:///C:/Users/91947/Videos/Laptop_IrisXe_FastVertical_60fps.xml) and loaded automatically via `resolve_generator.py` and the DaVinci Resolve Python Scripting API (`davinci-resolve` MCP) upon every conform.
+
+7. **Canonical File Placement, Synchronization & Git Tracking Law**:
+   - **Canonical Local Repository**: The master source-controlled codebase resides at `C:\Users\91947\HeroTake` (remote: `https://github.com/AdarshaShah/HeroTake.git`, branch: `main`).
+   - **Where Every File Type MUST Live (Zero Misplacement Law)**:
+     * **Raw Camera Footage**: `C:\Users\91947\Videos\<Channel>\<Project_Name>\` (100% pure raw media only — zero AI-generated files).
+     * **Episode AI Outputs & Dashboards**: `C:\Users\91947\Videos\AI_Projects\<Project_Name>\` (storyboards, `storyboard_dashboard.html`, `voiceover_studio.html`, `narrative_script.md`, `notes.json`, `previews/`, audio stems, overlays, FCPXML/EDL/SRT, `Deliveries/`). Never create duplicate dashboards in `.gemini\brain\`.
+     * **Skills (`herotake-director`, `disha-youtube-strategist`, etc.)**:
+       - Canonical git source: `C:\Users\91947\HeroTake\skills\<skill-name>\`
+       - Active runtime mirror: `C:\Users\91947\.gemini\config\skills\<skill-name>\`
+       - Whenever editing a skill in either location, **immediately mirror it** to the other so both remain byte-for-byte identical.
+     * **Channel Brand Profiles**: `C:\Users\91947\HeroTake\profiles\channels\<channel>.md` (single canonical source).
+     * **Workspace & Channel Constitutions**:
+       - Master workspace rules: `C:\Users\91947\Videos\GEMINI.md` $\leftrightarrow$ mirrored to `C:\Users\91947\HeroTake\GEMINI.md`.
+       - Channel rules: `C:\Users\91947\Videos\Disha Mil Hi Gayi\GEMINI.md` (must stay aligned with `profiles/channels/disha.md` and `Videos/GEMINI.md`).
+     * **Core Engine, Docs & Presets**: `C:\Users\91947\HeroTake\herotake\`, `C:\Users\91947\HeroTake\docs\`, `C:\Users\91947\HeroTake\AGENTS.md`, `C:\Users\91947\HeroTake\CLAUDE.md`.
+   - **Mandatory Post-Edit Sync & Local Git Commit**:
+     * After ANY edit to skills, channel profiles, `GEMINI.md`, core engine code, or documentation, **verify all mirrors match** and **immediately stage and commit** in `C:\Users\91947\HeroTake` with a conventional commit message (`feat:`, `fix:`, `docs:`, `refactor:`).
+     * Never leave uncommitted changes in `C:\Users\91947\HeroTake` at the end of a session, keeping `main` clean and ready for `git push origin main`.
+
+
+

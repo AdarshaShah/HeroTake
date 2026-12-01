@@ -17,17 +17,20 @@ HeroTake operates on a 4-phase hybrid directorial workflow:
      - Type 2: Environmental / Diegetic Dialogue $\to$ Foley texture on Track A2 (-15dB).
      - Type 3: Spontaneous Banter & Organic Reactions $\to$ Spotlight on Track A2 (0dB, L-Cut candidate; pause studio VO).
    - **Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)**:
-     - **🛑 Breakpoint 1A (Clip Selection Dashboard FIRST)**: Compile `storyboard_dashboard.html` in **Phase 1A: Clip Selection Mode** before writing the voiceover script. Creator visually reviews candidate cuts, durations, and alternates, approving clips or swapping takes (`notes.json`).
-     - **🛑 Breakpoint 1B (Synchronized Voiceover Script & Teleprompter)**: Once clips are confirmed, synthesize `narrative_script.md` perfectly matched to the approved shots, and re-render `storyboard_dashboard.html` into **Phase 1B: Teleprompter Mode** for voiceover recording (`voiceover.wav`).
+     - **🛑 Breakpoint 1A (Clip Selection Dashboard FIRST)**: Compile `<PROJECT_DIR>/storyboard_dashboard.html` (only share this single episode-folder URL) in **Phase 1A: Clip Selection Mode** with embedded `<video>` players and scrubbing proxies (`src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, `full_preview_reel.mp4`). Only `updated_segments` from `notes.json` carry forward (**Updated Cut-List Source of Truth Law**).
+     - **🛑 Breakpoint 1B (Synchronized Script, Teleprompter & Overlay Selection Gate)**: Once clips are confirmed, synthesize `narrative_script.md` at **130–138 WPM** (`~2.25 words/sec`), update `storyboard_dashboard.html` to Teleprompter Mode, compile `<PROJECT_DIR>/voiceover_studio.html`, and **prompt the creator to select an Overlay Design** from the **Overlay Selector Matrix**. Always verify human VO (`voiceover.wav` / `vo.wav`) before Resolve assembly.
 
 2. **Stage 2: Post-Voiceover DaVinci Resolve Assembly**:
    - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve**:
-     - **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connect via live MCP stdio to active DaVinci Resolve Studio, creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline automatically.
-     - **Offline Interchange Package (FCPXML 1.10)**: If Resolve Studio is not running, compile the offline interchange bundle (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) for clean zero-hang `Alt+A` import.
-   - **Strict 3-Track Sound Hierarchy**:
-     - **Track A1**: Voiceover / Story Spine (`lane="-1"`)
-     - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode or Foley/Banter aligned)
-     - **Track A3**: Background Music Bed (`lane="-3"`, ducked dynamically under speech)
+     - **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connect via live MCP stdio to active DaVinci Resolve Studio, creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, enforcing the selected Overlay preset (Editorial Tuck Overlap + Diffuse Halo Shadow), and constructing the timeline in-place.
+     - **Offline Interchange Fallback (STOP & Ask First)**: If Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML. **STOP and inform the creator**, and only generate the offline bundle (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, `overlays/`) after explicit confirmation.
+   - **Multi-Track Sound Hierarchy**:
+     - **Track A1**: `Scratch_Audio_Muted` (camera scratch audio muted)
+     - **Track A2**: `Background_Music` (ducked to `-21 dB` under speech)
+     - **Track A3**: `SFX_Crunch` / Ambient Foley
+     - **Track A4**: `Master_Dialogue_VO` (solo) or `VO_Divya` (dual-layer)
+     - **Track A5**: `VO_Adarsha` (dual-layer, individual trimmed clips)
+     - **Track A6**: `VO_Master_Ref` (muted dual-layer safety reference)
 
 3. **Stage 3: Interactive Review & Persistent Feedback Learner**:
    - **Direct Resolve Playback Review**: Review playback directly on the DaVinci Resolve timeline.
@@ -55,6 +58,7 @@ HeroTake operates on a 4-phase hybrid directorial workflow:
 ## 🤖 Interactive Skill & Background Subagents
 
 - **Primary Interactive Skill**: `herotake-director` (or `/herotake-director`) is the sole conversational director talking directly with the creator.
+- **Brand Strategist Skill**: `disha-youtube-strategist` (canonical in `skills/disha-youtube-strategist/`, mirrored to `~/.gemini/config/skills/disha-youtube-strategist/`).
 - **Autonomous Background Subagents**:
   - `herotake-colorist-agent`: Computes DaVinci Wide Gamut transforms, Rec.2020 / HLG tone-mapping, and Kodak 2383 LUT directives.
   - `herotake-analytics-agent`: Ingests YouTube Studio CSV exports and produces `retention_calibration.json`.
@@ -64,6 +68,8 @@ HeroTake operates on a 4-phase hybrid directorial workflow:
 ## 📁 Repository Conventions & Git Synchronization
 
 - **Channel Profiles**: Placed in `profiles/channels/<name>.md`. Dynamically loaded by passing `--channel <name>`.
+- **Workspace Constitution**: `Videos/GEMINI.md` is mirrored to `HeroTake/GEMINI.md`.
+- **Skills Mirroring**: All HeroTake skills (`skills/herotake-director/`, `skills/disha-youtube-strategist/`) are canonical here and mirrored byte-for-byte to `~/.gemini/config/skills/`.
 - **Portability**: Never hardcode user paths. Use `Path.home() / "Videos"` or project-relative directories.
 - **Security**: Never commit `.json` credentials or raw media files.
 - **Continuous Local Git Synchronization**:
