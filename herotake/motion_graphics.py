@@ -397,3 +397,47 @@ def generate_motion_graphic(
         "preset": preset_key,
         "template": template,
     }
+
+
+def generate_channel_motion_pack(
+    project_dir,
+    channel="disha",
+    project_title="Episode",
+    preset_key=None,
+    execute=False,
+):
+    """
+    Phase 1B helper: auto-generates channel-matched HyperFrames motion-graphic
+    HTML compositions into <Project_Dir>/overlays/ (instantaneous when execute=False).
+    """
+    ch = str(channel or "disha").lower()
+    if ch == "chopchop":
+        active_preset = preset_key or "chili_bistro"
+        specs = [
+            ("step_card", "Step One", project_title, "STEP 1 / 4", ["Prep", "Sear", "Plate"], "motion_step_card.mp4"),
+            ("replaces_card", "Light & Crisp", "Zero Excess Oil", "REPLACES", ["Deep Frying", "Heavy Cream"], "motion_replaces.mp4"),
+        ]
+    else:
+        active_preset = preset_key or "road_trip"
+        specs = [
+            ("hud_progress", project_title, "Journey Progress", "DISHA MIL HI GAYI", None, "motion_hud_progress.mp4"),
+            ("step_card", project_title, "Route & Highlights", "STOP 1 / 4", ["Scenic", "Workation", "Local Food"], "motion_step_card.mp4"),
+        ]
+
+    results = []
+    for tpl, title, sub, badge, items, out_name in specs:
+        results.append(
+            generate_motion_graphic(
+                project_dir,
+                template=tpl,
+                title=title,
+                subtitle=sub,
+                badge=badge,
+                items=items,
+                preset_key=active_preset,
+                output_name=out_name,
+                transparent=(tpl == "hud_progress"),
+                execute=execute,
+            )
+        )
+    return {"channel": ch, "preset": active_preset, "assets": results}

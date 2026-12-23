@@ -1021,6 +1021,15 @@ def main():
         print("  3. Assemble into DaVinci Resolve:")
         print("     • Live Studio Session (Default): DaVinci Resolve Studio MCP auto-creates project and timeline")
         print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
+        try:
+            from .motion_graphics import generate_channel_motion_pack
+            from .preview_studio import generate_preview_studio_html
+            motion_pack = generate_channel_motion_pack(project_dir, channel=channel_val, project_title=project_title, execute=False)
+            preview_html = generate_preview_studio_html(project_dir, default_preset=motion_pack["preset"])
+            print(f"  4. Instant Preview Studio : {preview_html}")
+            print(f"     Channel Motion Pack    : {len(motion_pack['assets'])} HyperFrames templates ({motion_pack['preset']}) in overlays/")
+        except Exception as e:
+            print(f"  ⚠️ Phase 1B Preview/Motion pack skipped: {e}")
         print("=" * 76 + "\n")
         return
 
