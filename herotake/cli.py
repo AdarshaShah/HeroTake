@@ -218,6 +218,18 @@ def main():
     vo_parser.add_argument("--output", type=str, default=None, help="Optional project output directory")
     vo_parser.add_argument("--vo", type=str, default=None, help="Explicit voiceover audio file (.wav/.mp3/.m4a)")
     vo_parser.add_argument("--apply", action="store_true", help="Apply aligned VO durations to selected_segments.json / narrative_script.json")
+
+    # 16. pickup (P2: Gemini Omni 1.2 Flash Generative Pickup & Transition Bridge)
+    pickup_parser = subparsers.add_parser("pickup", help="Generate 720x1280 vertical pickup B-roll or keyframe transition via Gemini Omni 1.2 Flash")
+    pickup_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    pickup_parser.add_argument("--prompt", type=str, required=True, help="Visual prompt for pickup shot or transition")
+    pickup_parser.add_argument("--first-clip", type=str, default=None, help="Optional starting video clip path")
+    pickup_parser.add_argument("--first-time", type=float, default=0.0, help="Timestamp (sec) in first-clip")
+    pickup_parser.add_argument("--last-clip", type=str, default=None, help="Optional ending video clip path")
+    pickup_parser.add_argument("--last-time", type=float, default=0.0, help="Timestamp (sec) in last-clip")
+    pickup_parser.add_argument("--duration", type=int, default=3, help="Generated clip duration in seconds (3-15, max 10 for transitions)")
+    pickup_parser.add_argument("--output-name", type=str, default="pickup_transition.mp4", help="Output filename inside <Project_Dir>/previews/")
+    pickup_parser.add_argument("--dry-run", action="store_true", help="Extract keyframes and print Omni command without calling API")
     
     args = parser.parse_args()
     if not args.command:
@@ -609,6 +621,17 @@ def main():
             channel=channel_val,
             overlay_preset=overlay_preset_val,
         )
+
+        if args.aspect == "9:16":
+            try:
+                from .smart_reframe import apply_smart_reframe_to_segments
+                selected_segments = apply_smart_reframe_to_segments(
+                    selected_segments,
+                    aspect=args.aspect,
+                    timeline_res=timeline_res,
+                )
+            except Exception as rf_err:
+                print(f"[WARN] Smart Reframe skipped: {rf_err}")
 
         print(f"\n[RESOLVE] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
         audio_mode_val = getattr(args, "audio_mode", "vo")
@@ -1095,6 +1118,40 @@ def main():
         print(f"Raw -> Trimmed     : {res['raw_duration_sec']}s -> {res['trimmed_duration_sec']}s (Removed {res['dead_air_removed_sec']}s dead air)")
         print(f"Clauses / Cuts     : {res['clauses_detected']} clauses | {res['cuts_aligned']} cuts aligned")
         print(f"Conform Report     : {res['report_path']}")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 16: PICKUP (P2 Gemini Omni 1.2 Flash Generative Pickup / Transition)
+    elif args.command == "pickup":
+        from .generative_bridge import generate_pickup_or_transition
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        res = generate_pickup_or_transition(
+            proj_dir,
+            prompt=args.prompt,
+            output_name=args.output_name,
+            first_clip=args.first_clip,
+            first_time_sec=args.first_time,
+            last_clip=args.last_clip,
+            last_time_sec=args.last_time,
+            duration=args.duration,
+            execute=not args.dry_run,
+        )
+        print("\n" + "=" * 65)
+        print("✨ HeroTake P2 Generative Pickup Bridge (Gemini Omni 1.2 Flash)")
+        print("=" * 65)
+        print(f"Status : {res.get('status')}")
+        if res.get("first_frame"):
+            print(f"First Frame : {res['first_frame']}")
+        if res.get("last_frame"):
+            print(f"Last Frame  : {res['last_frame']}")
+        if res.get("output_video"):
+            print(f"Output Video: {res['output_video']}")
+        elif res.get("status") == "needs_setup":
+            r = res.get("readiness", {})
+            print(f"Setup Check : GEMINI_API_KEY={r.get('has_api_key')} | google-genai={r.get('has_google_genai')} | script={r.get('has_omni_script')}")
+            print(f"Planned Out : {res.get('planned_output')}")
+        elif res.get("stderr"):
+            print(f"Details     : {res['stderr']}")
         print("=" * 65 + "\n")
         return
 
