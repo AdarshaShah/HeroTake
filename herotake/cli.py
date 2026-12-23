@@ -633,6 +633,17 @@ def main():
             except Exception as rf_err:
                 print(f"[WARN] Smart Reframe skipped: {rf_err}")
 
+        foley_markers = []
+        try:
+            from .foley_matcher import match_foley_cues_for_segments
+            _cues, foley_markers, _sheet = match_foley_cues_for_segments(
+                selected_segments,
+                project_dir=ai_edits_dir,
+                fps=timeline_fps,
+            )
+        except Exception as fm_err:
+            print(f"[WARN] Auto-Foley matcher skipped: {fm_err}")
+
         print(f"\n[RESOLVE] Compiling DaVinci Resolve package (FCPXML 1.10 master timeline @ {timeline_res})...")
         audio_mode_val = getattr(args, "audio_mode", "vo")
         custom_markers_val = []
@@ -640,6 +651,8 @@ def main():
             custom_markers_val = list(plan_data.get("markers") or plan_data.get("custom_markers", []))
         if 'beat_markers' in locals() and beat_markers:
             custom_markers_val.extend(beat_markers)
+        if foley_markers:
+            custom_markers_val.extend(foley_markers)
         manifest_path, fcpxml_path, script_path = build_resolve_package(
             filtered_files,
             selected_segments,
@@ -655,6 +668,7 @@ def main():
             vo_path=vo_file,
             audio_mode=audio_mode_val,
             channel=channel_val,
+            overlay_preset=overlay_preset_val or "everyday_gold",
             custom_markers=custom_markers_val
         )
         

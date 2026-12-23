@@ -1070,11 +1070,24 @@ def build_resolve_package(
     # Generate Master FCPXML with Calibrated Kinetic PNG Overlays on Track V2
     generate_fcpxml_timeline(manifest, fcpxml_path, aspect=aspect, include_overlays=True, text_mode="image")
     
-    # Generate voiceover-only sidecar SRT directly inside Deliveries/
+    # Generate voiceover-only sidecar SRT & kinetic ASS captions directly inside Deliveries/
     # matching the exact timeline name so exported videos (<Timeline_Name>.mp4) auto-pair
     if timelines:
         deliveries_srt_path = os.path.join(deliveries_dir, f"{tl_name}.srt")
         generate_srt_subtitles(timelines[0], deliveries_srt_path, fps=target_fps)
+        try:
+            from .kinetic_captions import generate_kinetic_ass_captions
+            deliveries_ass_path = os.path.join(deliveries_dir, f"{tl_name}_kinetic.ass")
+            generate_kinetic_ass_captions(
+                timelines[0],
+                deliveries_ass_path,
+                fps=target_fps,
+                overlay_preset=kwargs.get("overlay_preset", "everyday_gold"),
+                width=tl_width,
+                height=tl_height,
+            )
+        except Exception as ass_err:
+            print(f"[WARN] Kinetic ASS caption generation skipped: {ass_err}")
 
     # Generate DaVinci Resolve Timeline Markers EDL (for 1-click Timeline Markers Import)
     edl_path = os.path.join(output_dir, "project_markers.edl")
