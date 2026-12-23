@@ -45,8 +45,7 @@ local function SafeLoadFile(p)
 end
 
 local ipcDirs = {
-    "c:/Users/91947/Videos/.agents/bridge_ipc",
-    "c:/Users/91947/.gemini/video_studio/bridge_ipc"
+    "c:/Users/91947/Videos/.agents/bridge_ipc"
 }
 
 local req = nil
@@ -88,10 +87,12 @@ if req and type(req) == "table" then
         local mp = proj:GetMediaPool()
         if mp then
             local opts = {
-                ["timelineName"] = params.timelineName or params.timeline_name or "EP01_Above_The_Clouds_Aahaldara",
-                ["importSourceClips"] = true,
-                ["sourceClipsPath"] = params.sourceClipsPath or "C:\Users\91947\Videos\Disha Mil Hi Gayi\Darjeeling"
+                ["timelineName"] = params.timelineName or params.timeline_name or (proj:GetName() .. "_Master"),
+                ["importSourceClips"] = true
             }
+            if params.sourceClipsPath then
+                opts["sourceClipsPath"] = params.sourceClipsPath
+            end
             local newTl = mp:ImportTimelineFromFile(params.path, opts)
             if newTl then
                 proj:SetCurrentTimeline(newTl)

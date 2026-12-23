@@ -137,7 +137,7 @@ def generate_edl_markers(markers, output_filepath, fps=60.0, base_hour=0):
 def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_overlays=True, text_mode="image"):
     """
     Generates a standard Final Cut Pro XML (FCPXML 1.10) file 100% compatible with
-    DaVinci Resolve Free for 1-click timeline import via File > Import > Timeline.
+    DaVinci Resolve Studio for 1-click timeline import via File > Import > Timeline.
     Embeds calibrated kinetic PNG overlays directly on Track V2 or native editable text titles.
     """
     fps = manifest.get("fps", 60.0)
@@ -786,7 +786,7 @@ def build_resolve_package(
     **kwargs
 ):
     """
-    Compiles the complete DaVinci Resolve Free & Studio package inside the project archive:
+    Compiles the complete DaVinci Resolve Studio package inside the project archive:
     - project_timeline.fcpxml (FCPXML 1.10 Master Timeline)
     - project_markers.edl (CMX 3600 marker cues)
     - remotion_timeline.json (Deterministic Remotion Composition Spec)

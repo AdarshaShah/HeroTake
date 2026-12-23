@@ -103,7 +103,7 @@ def discover_video_files(directory):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Video Editor Core - AI Perception & DaVinci Resolve Free Automation Engine"
+        description="Video Editor Core - AI Perception & DaVinci Resolve Studio Automation Engine"
     )
     subparsers = parser.add_subparsers(dest="command", help="Command mode")
     
@@ -149,7 +149,7 @@ def main():
     script_parser.add_argument("--notes", type=str, default=None, help="Path to custom notes.json feedback file")
 
     # 4. generate_resolve
-    resolve_parser = subparsers.add_parser("generate_resolve", help="Generate DaVinci Resolve Free FCPXML & internal script")
+    resolve_parser = subparsers.add_parser("generate_resolve", help="Generate DaVinci Resolve Studio FCPXML & timeline package")
     resolve_parser.add_argument("--dir", type=str, default=".", help="Input directory containing raw video clips")
     resolve_parser.add_argument("--output", type=str, default=None, help="Custom output directory (default: <ProjectDir> itself, with raw clips in raw_clips/)")
     resolve_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Channel aesthetic profile (disha vs chopchop)")
@@ -646,7 +646,7 @@ def main():
         print(f"Paired Subtitles (Deliveries): {os.path.join(ai_edits_dir, 'Deliveries')}")
         print("-" * 76)
         print("HOW TO OPEN IN DAVINCI RESOLVE (1-CLICK IMPORT):")
-        print("  1. Open DaVinci Resolve (Free or Studio).")
+        print("  1. Open DaVinci Resolve Studio.")
         print("  2. Press Ctrl + Shift + I (or File > Import > Timeline...).")
         print(f"  3. Select: {fcpxml_path}")
         print("  4. Timeline opens at 60 fps with contiguous Track V1 cuts, Track V2 kinetic")
