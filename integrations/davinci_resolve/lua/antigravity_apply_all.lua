@@ -120,6 +120,38 @@ if req and type(req) == "table" then
             print(string.format("[MARKER] Added single marker: Frame %d [%s] %s", params.frame, params.color or "Cyan", params.name or "Marker"))
             actionsDone = actionsDone + 1
         end
+    elseif action == "apply_overlay_preset" and tl then
+        local trackIdx = tonumber(params.track_index) or 2
+        local items = tl:GetItemListInTrack("video", trackIdx) or {}
+        local styledCount = 0
+        local l1 = params.line1_rgb or {1.0, 1.0, 1.0}
+        local halo = params.halo_rgb or {1.0, 1.0, 1.0}
+        for _, item in ipairs(items) do
+            local compCount = item:GetFusionCompCount() or 0
+            if compCount > 0 then
+                local comp = item:GetFusionCompByIndex(1)
+                if comp then
+                    local toolList = comp:GetToolList(false, "TextPlus") or {}
+                    for _, tp in ipairs(toolList) do
+                        pcall(function()
+                            tp.LineSpacing = tonumber(params.line_spacing) or 0.80
+                            tp.Red1 = l1[1]; tp.Green1 = l1[2]; tp.Blue1 = l1[3]
+                            tp.Enabled2 = 1
+                            tp.Red2 = halo[1]; tp.Green2 = halo[2]; tp.Blue2 = halo[3]
+                            tp.Softness2 = tonumber(params.halo_softness) or 17.0
+                            tp.Opacity2 = tonumber(params.halo_glow) or 0.65
+                            tp.Enabled3 = 1
+                            tp.Red3 = 0.0; tp.Green3 = 0.0; tp.Blue3 = 0.0
+                            tp.Softness3 = tonumber(params.shadow_softness) or 12.0
+                            tp.Opacity3 = tonumber(params.shadow_opacity) or 0.88
+                        end)
+                        styledCount = styledCount + 1
+                    end
+                end
+            end
+        end
+        print(string.format("[OVERLAY] Styled %d Text+ tool(s) on Track V%d with preset '%s'", styledCount, trackIdx, tostring(params.preset_name or params.preset or "everyday_gold")))
+        actionsDone = actionsDone + 1
     end
     if reqFileFound and os and os.remove then pcall(os.remove, reqFileFound) end
 end

@@ -211,6 +211,13 @@ def main():
     audio_parser.add_argument("--channel", type=str, default=None, help="Filter by channel ('disha' or 'chopchop')")
     audio_parser.add_argument("--search", type=str, default=None, help="Search by query, tag, or scene")
     audio_parser.add_argument("--scan", action="store_true", help="Scan Audio_Library folder for new tracks and compute audio telemetry")
+
+    # 15. vo_conform (P1: VO Auto-Discovery, Dead-Air Trimmer & Clause-to-Cut Alignment)
+    vo_parser = subparsers.add_parser("vo_conform", help="Auto-discover latest VO recording, trim dead air/breaths, and align to confirmed cuts")
+    vo_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    vo_parser.add_argument("--output", type=str, default=None, help="Optional project output directory")
+    vo_parser.add_argument("--vo", type=str, default=None, help="Explicit voiceover audio file (.wav/.mp3/.m4a)")
+    vo_parser.add_argument("--apply", action="store_true", help="Apply aligned VO durations to selected_segments.json / narrative_script.json")
     
     args = parser.parse_args()
     if not args.command:
@@ -476,22 +483,16 @@ def main():
                     music_file = cp2
                     break
 
-        vo_file = getattr(args, 'vo', None)
-        if not vo_file:
-            for cand in ["voiceover.mp3", "voiceover.wav", "vo.mp3", "vo.wav", "narration.mp3", "narration.wav"]:
-                cp = os.path.join(target_dir, cand)
-                if os.path.exists(cp):
-                    vo_file = cp
-                    break
-                cp2 = os.path.join(ai_edits_dir, cand)
-                if os.path.exists(cp2):
-                    vo_file = cp2
-                    break
+        from .vo_conform import discover_latest_vo_recording
+        vo_file, vo_src = discover_latest_vo_recording(ai_edits_dir, explicit_vo=getattr(args, 'vo', None))
+        if not vo_file and target_dir != ai_edits_dir:
+            vo_file, vo_src = discover_latest_vo_recording(target_dir, explicit_vo=getattr(args, 'vo', None))
 
         if vo_file and os.path.exists(vo_file):
-            print(f"\n[VOICEOVER] Ingesting recorded human voiceover (Track A1): {os.path.basename(vo_file)}...")
+            print(f"\n[VOICEOVER] Ingesting recorded human voiceover ({vo_src}): {os.path.basename(vo_file)}...")
 
         timeline_fps = getattr(args, 'fps', 60.0)
+        beat_markers = []
         if music_file and os.path.exists(music_file):
             try:
                 from .audio_processor import detect_music_beats_and_transients, snap_cuts_to_beats
@@ -499,6 +500,17 @@ def main():
                 m_info = detect_music_beats_and_transients(music_file, target_fps=timeline_fps)
                 print(f"[BEAT-SYNC] Detected tempo: {m_info['bpm']} BPM ({len(m_info['beat_times'])} beats). Snapping cuts to rhythmic groove...")
                 selected_segments = snap_cuts_to_beats(selected_segments, m_info['beat_times'])
+                max_tl_sec = sum(s.get('duration_sec', 0.0) for s in selected_segments)
+                for db_sec in m_info.get('downbeats', []):
+                    if 0.0 <= db_sec <= max_tl_sec:
+                        beat_markers.append({
+                            "frame": int(round(db_sec * timeline_fps)),
+                            "time_sec": db_sec,
+                            "color": "Purple",
+                            "name": "Beat Drop",
+                            "note": f"Musical downbeat @ {m_info['bpm']} BPM",
+                            "duration": 1,
+                        })
             except Exception as bex:
                 print(f"[WARN] Beat-snapping error: {bex}")
 
@@ -602,7 +614,9 @@ def main():
         audio_mode_val = getattr(args, "audio_mode", "vo")
         custom_markers_val = []
         if 'plan_data' in locals() and plan_data:
-            custom_markers_val = plan_data.get("markers") or plan_data.get("custom_markers", [])
+            custom_markers_val = list(plan_data.get("markers") or plan_data.get("custom_markers", []))
+        if 'beat_markers' in locals() and beat_markers:
+            custom_markers_val.extend(beat_markers)
         manifest_path, fcpxml_path, script_path = build_resolve_package(
             filtered_files,
             selected_segments,
@@ -1058,6 +1072,30 @@ def main():
             search_tracks(args.search)
         else:
             list_tracks(pillar_filter=getattr(args, "pillar", None), channel_filter=getattr(args, "channel", None))
+        return
+
+    # ACTION 15: VO_CONFORM (P1 Voiceover Auto-Discovery, Breath Trimmer & Alignment)
+    elif args.command == "vo_conform":
+        from .vo_conform import conform_voiceover_to_project
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        res = conform_voiceover_to_project(
+            proj_dir,
+            vo_path=getattr(args, "vo", None),
+            apply_cuts=getattr(args, "apply", False),
+        )
+        print("\n" + "=" * 65)
+        print("🎙️ HeroTake P1 Voiceover Conform & Breath Trimmer")
+        print("=" * 65)
+        if res.get("status") != "ok":
+            print(f"⚠️ {res.get('message')}")
+            print("=" * 65 + "\n")
+            return
+        print(f"Source VO          : {res['source_vo']} ({res['source_kind']})")
+        print(f"Conformed WAV      : {res['conformed_wav']}")
+        print(f"Raw -> Trimmed     : {res['raw_duration_sec']}s -> {res['trimmed_duration_sec']}s (Removed {res['dead_air_removed_sec']}s dead air)")
+        print(f"Clauses / Cuts     : {res['clauses_detected']} clauses | {res['cuts_aligned']} cuts aligned")
+        print(f"Conform Report     : {res['report_path']}")
+        print("=" * 65 + "\n")
         return
 
 
