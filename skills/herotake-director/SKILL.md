@@ -418,6 +418,8 @@ If DaVinci Resolve Studio MCP is not connected:
 - `herotake diff --dir "<DIR>"` — Audit live timeline edits against directorial plan (`< 2 ms`).
 - `herotake publish --channel <name>` — Generate `youtube_social_package.md` and run Phase 4 dual-platform gate.
 - `herotake audio` (`vault` / `bgm`) — Browse, search, and scan the 7-Pillar Background Music Vault.
+- `herotake motion --dir "<DIR>" --template <step_card|replaces_card|split_header|hud_progress>` — Generate & render `720x1280 @ 60fps` HTML/CSS motion graphics via HyperFrames (`--transparent` for WebM alpha).
+- `herotake preview --dir "<DIR>"` — Launch unified 9:16 Live Preview Studio (`preview_studio.html`) with instant Preset/Font/SFX/Captions toggles and one-click `720x1280 @ 60fps` MP4 render (`--render` for headless).
 
 ---
 

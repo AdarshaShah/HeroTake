@@ -230,6 +230,33 @@ def main():
     pickup_parser.add_argument("--duration", type=int, default=3, help="Generated clip duration in seconds (3-15, max 10 for transitions)")
     pickup_parser.add_argument("--output-name", type=str, default="pickup_transition.mp4", help="Output filename inside <Project_Dir>/previews/")
     pickup_parser.add_argument("--dry-run", action="store_true", help="Extract keyframes and print Omni command without calling API")
+
+    # 17. motion (HyperFrames Programmatic Motion Graphics Engine)
+    motion_parser = subparsers.add_parser("motion", help="Generate & render 720x1280 @ 60fps HTML/CSS motion graphics via HyperFrames")
+    motion_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    motion_parser.add_argument("--template", type=str, default="step_card", choices=["step_card", "replaces_card", "split_header", "hud_progress"], help="Motion graphics template")
+    motion_parser.add_argument("--title", type=str, default="Step One", help="Primary headline text")
+    motion_parser.add_argument("--subtitle", type=str, default="Zero Manual Timeline", help="Secondary accent text")
+    motion_parser.add_argument("--badge", type=str, default="STEP 1 / 4", help="Top pill/badge label")
+    motion_parser.add_argument("--items", nargs="*", default=None, help="Optional mini-card or strikethrough items")
+    motion_parser.add_argument("--duration", type=float, default=3.0, help="Duration in seconds")
+    motion_parser.add_argument("--preset", type=str, default="everyday_gold", help="Overlay Selector preset key")
+    motion_parser.add_argument("--font", type=str, default="editorial", choices=["editorial", "sans"], help="Font pairing mode")
+    motion_parser.add_argument("--output-name", type=str, default="motion_card.mp4", help="Output filename inside <Project_Dir>/previews/")
+    motion_parser.add_argument("--transparent", action="store_true", help="Render transparent WebM overlay")
+    motion_parser.add_argument("--dry-run", action="store_true", help="Write HTML composition without invoking HyperFrames render")
+
+    # 18. preview (Unified Live 9:16 Preview & Instant Render Studio)
+    preview_parser = subparsers.add_parser("preview", help="Launch live 9:16 preview studio with instant toggles and one-click 720x1280 @ 60fps render")
+    preview_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    preview_parser.add_argument("--preset", type=str, default="everyday_gold", help="Overlay Selector preset key")
+    preview_parser.add_argument("--font", type=str, default="editorial", choices=["editorial", "sans"], help="Font pairing mode")
+    preview_parser.add_argument("--no-sfx", action="store_true", help="Disable Foley SFX in instant render")
+    preview_parser.add_argument("--no-captions", action="store_true", help="Disable kinetic .ass captions in instant render")
+    preview_parser.add_argument("--no-bgm", action="store_true", help="Disable background music in instant render")
+    preview_parser.add_argument("--render", action="store_true", help="Headless instant render to Deliveries/instant_preview_render.mp4 without starting server")
+    preview_parser.add_argument("--no-open", action="store_true", help="Do not auto-open browser when starting preview server")
+    preview_parser.add_argument("--port", type=int, default=0, help="HTTP port for preview studio (0 = auto)")
     
     args = parser.parse_args()
     if not args.command:
@@ -1167,6 +1194,66 @@ def main():
         elif res.get("stderr"):
             print(f"Details     : {res['stderr']}")
         print("=" * 65 + "\n")
+        return
+
+    # ACTION 17: MOTION (HyperFrames Programmatic Motion Graphics)
+    elif args.command == "motion":
+        from .motion_graphics import generate_motion_graphic
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        res = generate_motion_graphic(
+            proj_dir,
+            template=args.template,
+            title=args.title,
+            subtitle=args.subtitle,
+            badge=args.badge,
+            items=args.items,
+            duration_sec=args.duration,
+            preset_key=args.preset,
+            font_mode=args.font,
+            output_name=args.output_name,
+            transparent=args.transparent,
+            execute=not args.dry_run,
+        )
+        print("\n" + "=" * 65)
+        print("🎞️ HeroTake HyperFrames Motion Graphics Engine")
+        print("=" * 65)
+        print(f"Status     : {res.get('status')}")
+        print(f"HTML Comp  : {res.get('html_path')}")
+        if res.get("output_video"):
+            print(f"Rendered   : {res['output_video']} ({res.get('fps')}fps)")
+        elif res.get("planned_output"):
+            print(f"Planned Out: {res['planned_output']}")
+        if res.get("stderr"):
+            print(f"Details    : {res['stderr']}")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 18: PREVIEW (Unified Live Preview & Instant Render Studio)
+    elif args.command == "preview":
+        from .preview_studio import render_instant_preview, serve_preview_studio
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        if args.render:
+            res = render_instant_preview(
+                proj_dir,
+                preset_key=args.preset,
+                font_mode=args.font,
+                include_sfx=not args.no_sfx,
+                include_captions=not args.no_captions,
+                include_bgm=not args.no_bgm,
+            )
+            print("\n" + "=" * 65)
+            print("⚡ HeroTake Instant Preview Render (720x1280 @ 60fps)")
+            print("=" * 65)
+            print(f"Status : {res.get('status')}")
+            if res.get("output_video"):
+                print(f"Output : {res['output_video']}")
+            else:
+                print(f"Message: {res.get('message')}")
+                if res.get("stderr"):
+                    print(f"Details: {res['stderr']}")
+            print("=" * 65 + "\n")
+        else:
+            serve_preview_studio(proj_dir, port=args.port, open_browser=not args.no_open)
         return
 
 
