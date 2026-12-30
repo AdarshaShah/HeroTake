@@ -68,7 +68,12 @@ def discover_reference_videos(project_dir, explicit_input=None):
         return []
 
     base = os.path.abspath(project_dir)
-    for folder in ("style_reference", "references"):
+    for folder in (
+        "style_reference",
+        "references",
+        os.path.join("_STYLE_REFERENCES", "Video"),
+        "_STYLE_REFERENCES",
+    ):
         d = os.path.join(base, folder)
         if os.path.isdir(d):
             vids = sorted(
