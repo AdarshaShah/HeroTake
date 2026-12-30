@@ -1,4 +1,7 @@
-﻿import os
+﻿import json
+import os
+import re
+import shutil
 import sys
 import subprocess
 import numpy as np
@@ -39,22 +42,86 @@ def decode_audio_to_numpy(audio_path, sample_rate=22050):
         print(f"[AUDIO] Error decoding audio via FFmpeg: {e}")
         return None, 0
 
-def detect_music_beats_and_transients(audio_path, target_fps=60.0):
+def _get_npx_cmd():
+    if os.name == "nt":
+        return shutil.which("npx.cmd") or shutil.which("npx")
+    return shutil.which("npx")
+
+
+def detect_beats_with_hyperframes(audio_path, timeout_sec=45):
     """
-    Detects musical beats, percussive transients, and downbeat timecodes from an audio track
-    using standard signal processing (energy envelope + onset peak detection) in pure NumPy.
-    Returns:
-        dict: {
-            "bpm": float,
-            "beat_times": [float, ...], # Timestamps in seconds
-            "downbeats": [float, ...],  # Strong bar downbeats
-            "duration": float
-        }
+    Runs `hyperframes beats <audio_path> --json` (v0.10.82+) to extract accurate
+    musical beat times and BPM. Returns dict or None if unavailable/empty.
     """
+    npx_cmd = _get_npx_cmd()
+    if not npx_cmd or not audio_path or not os.path.isfile(audio_path):
+        return None
+    env = os.environ.copy()
+    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
+    try:
+        proc = subprocess.run(
+            [npx_cmd, "--yes", "hyperframes", "beats", os.path.abspath(audio_path), "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=timeout_sec,
+        )
+    except Exception:
+        return None
+    if proc.returncode != 0 or not (proc.stdout or "").strip():
+        return None
+    try:
+        data = json.loads(proc.stdout.strip())
+    except Exception:
+        return None
+    beat_times = [round(float(t), 3) for t in (data.get("beatTimes") or [])]
+    if len(beat_times) < 2:
+        return None
+    bpm = data.get("bpm")
+    if bpm is None:
+        diffs = np.diff(beat_times)
+        valid = diffs[(diffs >= 0.25) & (diffs <= 1.2)]
+        bpm = round(60.0 / float(np.median(valid)), 1) if len(valid) > 0 else 120.0
+    downbeats = [beat_times[i] for i in range(0, len(beat_times), 4)]
+    return {
+        "engine": "hyperframes_beats",
+        "bpm": round(float(bpm), 1),
+        "beat_times": beat_times,
+        "downbeats": downbeats,
+        "count": len(beat_times),
+    }
+
+
+def detect_music_beats_and_transients(
+    audio_path,
+    target_fps=60.0,
+    prefer_hyperframes=False,
+    cache_path=None,
+):
+    """
+    Detects musical beats, percussive transients, and downbeat timecodes from an audio track.
+    When `prefer_hyperframes=True`, tries `hyperframes beats --json` first and seamlessly
+    falls back to the pure-NumPy onset peak detector if unavailable or too sparse.
+    Optionally writes the beat report JSON to `cache_path` (e.g. `<Project_Dir>/beats/music_beats.json`).
+    """
+    if prefer_hyperframes:
+        hf_info = detect_beats_with_hyperframes(audio_path)
+        if hf_info:
+            audio, sr = decode_audio_to_numpy(audio_path, sample_rate=22050)
+            hf_info["duration"] = round(len(audio) / float(sr), 2) if (audio is not None and sr) else 0.0
+            hf_info["source_file"] = os.path.abspath(audio_path)
+            if cache_path:
+                os.makedirs(os.path.dirname(os.path.abspath(cache_path)), exist_ok=True)
+                with open(cache_path, "w", encoding="utf-8") as cf:
+                    json.dump(hf_info, cf, indent=2)
+            return hf_info
+
     sr = 22050
     audio, sr = decode_audio_to_numpy(audio_path, sample_rate=sr)
     if audio is None or len(audio) == 0:
-        return {"bpm": 120.0, "beat_times": [], "downbeats": [], "duration": 0.0}
+        return {"engine": "numpy_onset", "bpm": 120.0, "beat_times": [], "downbeats": [], "duration": 0.0}
         
     total_duration = len(audio) / float(sr)
     
@@ -111,12 +178,20 @@ def detect_music_beats_and_transients(audio_path, target_fps=60.0):
         if i % 2 == 0 or smoothed_onsets[idx] > (local_mean[idx] + 1.5 * local_std):
             downbeats.append(round(idx * 0.020, 3))
             
-    return {
+    result = {
+        "engine": "numpy_onset",
         "bpm": bpm,
         "beat_times": beat_times,
         "downbeats": downbeats,
-        "duration": round(total_duration, 2)
+        "count": len(beat_times),
+        "duration": round(total_duration, 2),
+        "source_file": os.path.abspath(audio_path),
     }
+    if cache_path:
+        os.makedirs(os.path.dirname(os.path.abspath(cache_path)), exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as cf:
+            json.dump(result, cf, indent=2)
+    return result
 
 def snap_cuts_to_beats(segments, beat_times, tolerance_sec=0.28):
     """
@@ -248,4 +323,205 @@ def generate_ducking_volume_keyframes(segments, has_voiceover=True, fps=60.0):
         current_frame += dur_frames
         
     return keyframes
+
+
+def _parse_loudnorm_json(stderr_text):
+    """Extracts the JSON measurement block emitted by FFmpeg `loudnorm=print_format=json`."""
+    matches = re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr_text or "", flags=re.DOTALL)
+    if not matches:
+        return None
+    try:
+        return json.loads(matches[-1])
+    except Exception:
+        return None
+
+
+def _is_finite_db(val):
+    try:
+        f = float(val)
+        return np.isfinite(f) and f > -99.0
+    except (TypeError, ValueError):
+        return False
+
+
+def measure_integrated_lufs(audio_path, target_lufs=-16.0, true_peak=-1.5, lra=11.0):
+    """
+    Measures EBU R128 integrated loudness (LUFS), true peak (dBTP), LRA, and threshold
+    via FFmpeg `loudnorm` pass 1. Returns dict or None on error.
+    """
+    if not audio_path or not os.path.isfile(audio_path):
+        return None
+    cmd = [
+        FFMPEG_PATH, "-hide_banner", "-nostats",
+        "-i", audio_path,
+        "-af", f"loudnorm=I={target_lufs}:TP={true_peak}:LRA={lra}:print_format=json",
+        "-f", "null", "-",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    except Exception:
+        return None
+    parsed = _parse_loudnorm_json(proc.stderr)
+    if not parsed:
+        return None
+    return {
+        "input_i": parsed.get("input_i"),
+        "input_tp": parsed.get("input_tp"),
+        "input_lra": parsed.get("input_lra"),
+        "input_thresh": parsed.get("input_thresh"),
+        "target_offset": parsed.get("target_offset"),
+        "lufs": round(float(parsed["input_i"]), 2) if _is_finite_db(parsed.get("input_i")) else None,
+        "true_peak_db": round(float(parsed["input_tp"]), 2) if _is_finite_db(parsed.get("input_tp")) else None,
+    }
+
+
+def _probe_sample_rate(audio_path, default_sr=48000):
+    ffprobe_bin = shutil.which("ffprobe") or "ffprobe"
+    try:
+        proc = subprocess.run(
+            [ffprobe_bin, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", audio_path],
+            capture_output=True, text=True, timeout=15,
+        )
+        sr = int((proc.stdout or "").strip().splitlines()[0])
+        return sr if sr >= 8000 else default_sr
+    except Exception:
+        return default_sr
+
+
+def normalize_audio_lufs(
+    input_path,
+    output_path=None,
+    target_lufs=-16.0,
+    true_peak=-1.5,
+    lra=11.0,
+    tolerance_lu=0.5,
+):
+    """
+    Two-pass EBU R128 loudness normalization using FFmpeg `loudnorm`.
+    Defaults to -16.0 LUFS / -1.5 dBTP (YouTube Shorts & Instagram Reels VO target).
+    Safely skips silent clips or clips already within `tolerance_lu` of target.
+    Supports safe atomic in-place overwrite when `output_path` is None or equals `input_path`.
+    """
+    if not input_path or not os.path.isfile(input_path):
+        return {"status": "error", "message": f"Audio file not found: {input_path}"}
+
+    in_abs = os.path.abspath(input_path)
+    out_abs = os.path.abspath(output_path or input_path)
+    in_place = (in_abs == out_abs)
+
+    meas = measure_integrated_lufs(in_abs, target_lufs=target_lufs, true_peak=true_peak, lra=lra)
+    if not meas or meas["lufs"] is None:
+        return {
+            "status": "skipped",
+            "reason": "unmeasurable_or_silent",
+            "input": in_abs,
+            "output": out_abs,
+            "lufs_before": None,
+            "lufs_after": None,
+        }
+
+    delta_lu = float(target_lufs) - float(meas["lufs"])
+    if abs(delta_lu) <= float(tolerance_lu):
+        if not in_place:
+            os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+            shutil.copy2(in_abs, out_abs)
+        return {
+            "status": "already_normalized",
+            "input": in_abs,
+            "output": out_abs,
+            "lufs_before": meas["lufs"],
+            "lufs_after": meas["lufs"],
+            "gain_applied_lu": 0.0,
+            "target_lufs": float(target_lufs),
+        }
+
+    sr = _probe_sample_rate(in_abs, default_sr=48000)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+    ext = os.path.splitext(out_abs)[1] or ".wav"
+    tmp_out = out_abs + f".lufs_tmp{ext}" if in_place else out_abs
+
+    af_chain = (
+        f"loudnorm=I={target_lufs}:TP={true_peak}:LRA={lra}"
+        f":measured_I={meas['input_i']}:measured_TP={meas['input_tp']}"
+        f":measured_LRA={meas['input_lra']}:measured_thresh={meas['input_thresh']}"
+        f":offset={meas['target_offset']}:linear=true:print_format=summary"
+    )
+    cmd = [
+        FFMPEG_PATH, "-y", "-hide_banner", "-v", "error",
+        "-i", in_abs,
+        "-af", af_chain,
+        "-ar", str(sr),
+        tmp_out,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+    if proc.returncode != 0 or not os.path.isfile(tmp_out):
+        if in_place and os.path.isfile(tmp_out):
+            os.remove(tmp_out)
+        return {
+            "status": "error",
+            "message": (proc.stderr or "FFmpeg loudnorm pass 2 failed.").strip(),
+            "input": in_abs,
+            "lufs_before": meas["lufs"],
+        }
+
+    if in_place:
+        os.replace(tmp_out, out_abs)
+
+    after = measure_integrated_lufs(out_abs, target_lufs=target_lufs, true_peak=true_peak, lra=lra)
+    return {
+        "status": "normalized",
+        "input": in_abs,
+        "output": out_abs,
+        "lufs_before": meas["lufs"],
+        "lufs_after": after["lufs"] if after else None,
+        "true_peak_after_db": after["true_peak_db"] if after else None,
+        "gain_applied_lu": round(delta_lu, 2),
+        "target_lufs": float(target_lufs),
+    }
+
+
+def normalize_speaker_vo_levels(
+    vo_editing_dir,
+    target_lufs=-16.0,
+    true_peak=-1.5,
+    tolerance_lu=0.5,
+):
+    """
+    Matches loudness across all per-cut voiceover clips (`VO_*_cut_*.wav`) in
+    `vo_editing_dir` so Divya (Track A4) and Adarsha (Track A5) sit at the exact
+    same perceived loudness in DaVinci Resolve Fairlight.
+    """
+    if not vo_editing_dir or not os.path.isdir(vo_editing_dir):
+        return {"status": "skipped", "clips": []}
+
+    clips = sorted(
+        os.path.join(vo_editing_dir, f)
+        for f in os.listdir(vo_editing_dir)
+        if f.lower().startswith("vo") and "_cut_" in f.lower() and f.lower().endswith(".wav")
+    )
+    results = []
+    for cpath in clips:
+        r = normalize_audio_lufs(
+            cpath,
+            output_path=cpath,
+            target_lufs=target_lufs,
+            true_peak=true_peak,
+            tolerance_lu=tolerance_lu,
+        )
+        results.append({
+            "clip": os.path.basename(cpath),
+            "status": r.get("status"),
+            "lufs_before": r.get("lufs_before"),
+            "lufs_after": r.get("lufs_after"),
+            "gain_applied_lu": r.get("gain_applied_lu", 0.0),
+        })
+
+    normalized_count = sum(1 for r in results if r["status"] == "normalized")
+    return {
+        "status": "ok",
+        "target_lufs": float(target_lufs),
+        "clips_checked": len(results),
+        "clips_normalized": normalized_count,
+        "clips": results,
+    }
 

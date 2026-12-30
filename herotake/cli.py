@@ -223,6 +223,8 @@ def main():
     vo_parser.add_argument("--language", type=str, default=None, help="Language code (e.g. en, hi; 'hi'/'hinglish' routes to multilingual Whisper)")
     vo_parser.add_argument("--model", type=str, default="small.en", help="Whisper model fallback (default: small.en; auto-switches to 'small' for hi)")
     vo_parser.add_argument("--transcript", type=str, default=None, help="Import existing word-level transcript (.json/.srt/.vtt) instead of running ASR")
+    vo_parser.add_argument("--no-normalize-lufs", action="store_true", help="Skip two-pass EBU R128 LUFS leveling of VO and speaker clips")
+    vo_parser.add_argument("--target-lufs", type=float, default=-16.0, help="Target integrated loudness in LUFS for VO (default: -16.0)")
 
     # 15b. transcribe (Word-level STT via HyperFrames Parakeet / Whisper -> kinetic ASS & SRT)
     tr_parser = subparsers.add_parser("transcribe", help="Transcribe audio/VO or import .srt/.vtt/.json to word-level timestamps & kinetic captions")
@@ -236,6 +238,27 @@ def main():
     tr_parser.add_argument("--to-srt", action="store_true", help="Also export Deliveries/transcript_words.srt sidecar")
     tr_parser.add_argument("--no-captions", action="store_true", help="Skip generating Deliveries/kinetic_captions.ass")
     tr_parser.add_argument("--runtime-install", action="store_true", help="Allow HyperFrames to install Whisper runtime if missing")
+
+    # 15c. beat_sync (HyperFrames beats + NumPy onset fallback -> cache & cut snapping)
+    bs_parser = subparsers.add_parser("beat_sync", help="Detect music beats/BPM (HyperFrames + NumPy fallback), cache JSON, and snap cuts to beats")
+    bs_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    bs_parser.add_argument("--output", type=str, default=None, help="Optional project output directory")
+    bs_parser.add_argument("--music", type=str, default=None, help="Background music file (defaults to <Project_Dir>/background_music.mp3/.wav)")
+    bs_parser.add_argument("--fps", type=float, default=60.0, help="Timeline FPS for beat marker frame calculation (default: 60.0)")
+    bs_parser.add_argument("--tolerance", type=float, default=0.28, help="Max snap window in seconds (default: 0.28)")
+    bs_parser.add_argument("--downbeats-only", action="store_true", help="Snap cuts only to strong downbeats instead of every beat")
+    bs_parser.add_argument("--engine", type=str, default="auto", choices=["auto", "hyperframes", "numpy"], help="Beat detection engine")
+    bs_parser.add_argument("--apply", action="store_true", help="Write snapped cut durations into selected_segments.json / narrative_script.json")
+
+    # 15d. normalize_audio (Two-pass EBU R128 LUFS leveling for VO clips or music)
+    na_parser = subparsers.add_parser("normalize_audio", help="Two-pass EBU R128 LUFS loudness matching for VO/speakers or any audio file")
+    na_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    na_parser.add_argument("--output", type=str, default=None, help="Output file path (defaults to safe in-place overwrite)")
+    na_parser.add_argument("--input", type=str, default=None, help="Single audio file to measure/normalize")
+    na_parser.add_argument("--match-ref", type=str, default=None, help="Match --input loudness to this reference audio file's LUFS")
+    na_parser.add_argument("--target-lufs", type=float, default=-16.0, help="Target integrated LUFS (default: -16.0 for VO)")
+    na_parser.add_argument("--true-peak", type=float, default=-1.5, help="Max true peak in dBTP (default: -1.5)")
+    na_parser.add_argument("--speakers", action="store_true", help="Level all VO_*_cut_*.wav clips in <Project_Dir>/vo_editing/ (Divya/Adarsha)")
 
     # 16. pickup (P2: Gemini Omni 1.2 Flash Generative Pickup & Transition Bridge)
     pickup_parser = subparsers.add_parser("pickup", help="Generate 720x1280 vertical pickup B-roll or keyframe transition via Gemini Omni 1.2 Flash")
@@ -554,8 +577,13 @@ def main():
             try:
                 from .audio_processor import detect_music_beats_and_transients, snap_cuts_to_beats
                 print(f"\n[BEAT-SYNC] Ingesting background music track: {os.path.basename(music_file)}...")
-                m_info = detect_music_beats_and_transients(music_file, target_fps=timeline_fps)
-                print(f"[BEAT-SYNC] Detected tempo: {m_info['bpm']} BPM ({len(m_info['beat_times'])} beats). Snapping cuts to rhythmic groove...")
+                m_info = detect_music_beats_and_transients(
+                    music_file,
+                    target_fps=timeline_fps,
+                    prefer_hyperframes=True,
+                    cache_path=os.path.join(ai_edits_dir, "beats", "music_beats.json"),
+                )
+                print(f"[BEAT-SYNC] Detected tempo: {m_info['bpm']} BPM ({len(m_info['beat_times'])} beats via {m_info.get('engine', 'numpy_onset')}). Snapping cuts to rhythmic groove...")
                 selected_segments = snap_cuts_to_beats(selected_segments, m_info['beat_times'])
                 max_tl_sec = sum(s.get('duration_sec', 0.0) for s in selected_segments)
                 for db_sec in m_info.get('downbeats', []):
@@ -1178,6 +1206,8 @@ def main():
             language=getattr(args, "language", None),
             model=getattr(args, "model", "small.en"),
             transcript_path=getattr(args, "transcript", None),
+            normalize_lufs=not getattr(args, "no_normalize_lufs", False),
+            target_lufs=getattr(args, "target_lufs", -16.0),
         )
         print("\n" + "=" * 65)
         print("🎙️ HeroTake P1 Voiceover Conform & Breath Trimmer")
@@ -1195,6 +1225,12 @@ def main():
             print(f"Transcript JSON    : {res['transcript_path']} ({res.get('transcribe_status')}: {res.get('transcribe_engine')})")
         if res.get("transcribe_note"):
             print(f"STT Note           : {res['transcribe_note']}")
+        lufs_rep = res.get("lufs_normalization") or {}
+        if lufs_rep:
+            print(f"VO LUFS Leveling   : {lufs_rep.get('status')} ({lufs_rep.get('lufs_before')} -> {lufs_rep.get('lufs_after')} LUFS)")
+        spk_rep = res.get("speaker_levels") or {}
+        if spk_rep.get("clips_checked"):
+            print(f"Speaker Clips LUFS : {spk_rep.get('clips_normalized')}/{spk_rep.get('clips_checked')} normalized to {spk_rep.get('target_lufs')} LUFS")
         print(f"Conform Report     : {res['report_path']}")
         print("=" * 65 + "\n")
         return
@@ -1272,6 +1308,119 @@ def main():
                 word_timestamps=res["words"],
             )
             print(f"Kinetic ASS        : {ass_out}")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 15C: BEAT_SYNC (HyperFrames beats + NumPy fallback -> cache & cut snapping)
+    elif args.command == "beat_sync":
+        import json
+        from .audio_processor import detect_music_beats_and_transients, snap_cuts_to_beats
+
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        music_path = getattr(args, "music", None)
+        if not music_path:
+            for cand in ("background_music.mp3", "background_music.wav", "background_music.m4a"):
+                p = os.path.join(proj_dir, cand)
+                if os.path.isfile(p):
+                    music_path = p
+                    break
+        print("\n" + "=" * 65)
+        print("🎵 HeroTake Beat-Sync Engine (HyperFrames + NumPy Fallback)")
+        print("=" * 65)
+        if not music_path or not os.path.isfile(music_path):
+            print("⚠️ No music track found. Pass --music <file> or place background_music.mp3 in project root.")
+            print("=" * 65 + "\n")
+            return
+
+        cache_json = os.path.join(proj_dir, "beats", "music_beats.json")
+        prefer_hf = getattr(args, "engine", "auto") != "numpy"
+        m_info = detect_music_beats_and_transients(
+            music_path,
+            target_fps=getattr(args, "fps", 60.0),
+            prefer_hyperframes=prefer_hf,
+            cache_path=cache_json,
+        )
+        print(f"Track              : {os.path.basename(music_path)}")
+        print(f"Engine / BPM       : {m_info.get('engine')} | {m_info.get('bpm')} BPM | {m_info.get('duration')}s")
+        print(f"Beats / Downbeats  : {len(m_info.get('beat_times', []))} beats | {len(m_info.get('downbeats', []))} downbeats")
+        print(f"Beat Cache JSON    : {cache_json}")
+
+        snap_pool = m_info.get("downbeats", []) if getattr(args, "downbeats_only", False) else m_info.get("beat_times", [])
+        target_json = None
+        for cand in ("narrative_script.json", "selected_segments.json", "directorial_plan.json"):
+            p = os.path.join(proj_dir, cand)
+            if os.path.isfile(p):
+                target_json = p
+                break
+        if target_json and snap_pool:
+            with open(target_json, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            segs = data.get("segments", [])
+            snapped = snap_cuts_to_beats(segs, snap_pool, tolerance_sec=getattr(args, "tolerance", 0.28))
+            snapped_count = sum(1 for s in snapped if s.get("beat_snapped"))
+            print(f"Cuts Snapped       : {snapped_count}/{len(snapped)} (tolerance ±{getattr(args, 'tolerance', 0.28)}s)")
+            if getattr(args, "apply", False):
+                data["segments"] = snapped
+                data["total_duration_sec"] = round(sum(s.get("duration_sec", 0.0) for s in snapped), 3)
+                with open(target_json, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                print(f"Applied To         : {target_json}")
+            else:
+                print("Dry Run            : Pass --apply to write snapped durations.")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 15D: NORMALIZE_AUDIO (Two-Pass EBU R128 LUFS Leveling)
+    elif args.command == "normalize_audio":
+        from .audio_processor import measure_integrated_lufs, normalize_audio_lufs, normalize_speaker_vo_levels
+
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        target_lufs = float(getattr(args, "target_lufs", -16.0))
+        true_peak = float(getattr(args, "true_peak", -1.5))
+
+        print("\n" + "=" * 65)
+        print("🔊 HeroTake EBU R128 LUFS Loudness Normalizer")
+        print("=" * 65)
+
+        if getattr(args, "match_ref", None):
+            ref_m = measure_integrated_lufs(args.match_ref)
+            if not ref_m or ref_m.get("lufs") is None:
+                print(f"⚠️ Could not measure reference LUFS from: {args.match_ref}")
+                print("=" * 65 + "\n")
+                return
+            target_lufs = float(ref_m["lufs"])
+            print(f"Matched Reference  : {os.path.basename(args.match_ref)} ({target_lufs} LUFS)")
+
+        if getattr(args, "speakers", False):
+            vo_dir = os.path.join(proj_dir, "vo_editing")
+            rep = normalize_speaker_vo_levels(vo_dir, target_lufs=target_lufs, true_peak=true_peak)
+            print(f"Speaker VO Dir     : {vo_dir}")
+            print(f"Target LUFS        : {target_lufs} LUFS | True Peak: {true_peak} dBTP")
+            print(f"Clips Normalized   : {rep.get('clips_normalized', 0)}/{rep.get('clips_checked', 0)}")
+            for c in rep.get("clips", []):
+                print(f"  - {c['clip']}: {c['lufs_before']} -> {c['lufs_after']} LUFS ({c['status']})")
+            print("=" * 65 + "\n")
+            return
+
+        in_file = getattr(args, "input", None)
+        if not in_file:
+            for cand in (os.path.join("vo_editing", "vo_conformed.wav"), "voiceover.wav", "vo.wav"):
+                p = os.path.join(proj_dir, cand)
+                if os.path.isfile(p):
+                    in_file = p
+                    break
+        if not in_file:
+            print("⚠️ No input audio found. Pass --input <file> or --speakers.")
+            print("=" * 65 + "\n")
+            return
+
+        out_file = getattr(args, "output", None) or in_file
+        res = normalize_audio_lufs(in_file, output_path=out_file, target_lufs=target_lufs, true_peak=true_peak)
+        print(f"Input -> Output    : {os.path.basename(in_file)} -> {os.path.basename(out_file)}")
+        print(f"Status             : {res.get('status')}")
+        print(f"LUFS               : {res.get('lufs_before')} -> {res.get('lufs_after')} (target {target_lufs}, Δ={res.get('gain_applied_lu', 0.0)} LU)")
+        if res.get("true_peak_after_db") is not None:
+            print(f"True Peak (after)  : {res.get('true_peak_after_db')} dBTP")
         print("=" * 65 + "\n")
         return
 

@@ -284,6 +284,8 @@ def conform_voiceover_to_project(
     language=None,
     model="small.en",
     transcript_path=None,
+    normalize_lufs=True,
+    target_lufs=-16.0,
 ):
     """
     Full P1 VO Conform pipeline for a HeroTake project folder.
@@ -302,6 +304,14 @@ def conform_voiceover_to_project(
     out_wav, intervals, raw_dur, trimmed_dur, conformed_audio = trim_dead_air_and_breaths(
         resolved_vo, conformed_wav
     )
+
+    lufs_report = None
+    if normalize_lufs and out_wav and os.path.isfile(out_wav):
+        from .audio_processor import normalize_audio_lufs
+        lufs_report = normalize_audio_lufs(out_wav, output_path=out_wav, target_lufs=target_lufs)
+        reloaded, _sr = decode_audio_to_numpy(out_wav, sample_rate=22050)
+        if reloaded is not None and len(reloaded) > 0:
+            conformed_audio = reloaded
 
     from .transcriber import (
         check_transcribe_readiness,
@@ -389,6 +399,11 @@ def conform_voiceover_to_project(
             with open(target_json_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
 
+    speaker_levels = None
+    if normalize_lufs and alignments:
+        from .audio_processor import normalize_speaker_vo_levels
+        speaker_levels = normalize_speaker_vo_levels(vo_editing_dir, target_lufs=target_lufs)
+
     report = {
         "status": "ok",
         "source_vo": resolved_vo,
@@ -405,6 +420,8 @@ def conform_voiceover_to_project(
         "transcribe_note": transcribe_note,
         "transcript_path": resolved_transcript,
         "word_count": len(word_timestamps),
+        "lufs_normalization": lufs_report,
+        "speaker_levels": speaker_levels,
         "apply_cuts": apply_cuts,
         "alignments": alignments,
     }
