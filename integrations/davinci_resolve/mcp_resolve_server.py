@@ -308,6 +308,125 @@ def _tool_apply_overlay_preset(args):
     }
 
 
+def _get_or_create_bin(mp, bin_name="Motion_Overlays_V3"):
+    root = mp.GetRootFolder()
+    for sub in (root.GetSubFolderList() or []):
+        if sub.GetName() == bin_name:
+            return sub
+    return mp.AddSubFolder(root, bin_name) or root
+
+
+def _tool_place_overlays(args):
+    """
+    Imports rendered transparent HyperFrames motion overlays (.mov/.webm) into
+    a dedicated Media Pool bin and places them video-only onto Track V3 (or requested
+    track_index) at their exact record frames in DaVinci Resolve Studio.
+    """
+    resolve, _pm, tl, err = _get_active_context()
+    if err:
+        return {"status": "error", "message": err}
+    if not tl:
+        return {"status": "error", "message": "No active timeline open in DaVinci Resolve Studio."}
+
+    proj = resolve.GetProjectManager().GetCurrentProject()
+    mp = proj.GetMediaPool()
+    default_track = int(args.get("track_index", 3))
+    bin_name = str(args.get("bin_name", "Motion_Overlays_V3"))
+
+    clips_spec = args.get("clips")
+    project_dir = args.get("project_dir")
+    if not clips_spec:
+        if not project_dir:
+            return {"status": "error", "message": "Provide project_dir (with overlays/motion_manifest.json) or explicit clips list."}
+        manifest_path = os.path.join(os.path.abspath(project_dir), "overlays", "motion_manifest.json")
+        if not os.path.isfile(manifest_path):
+            return {"status": "error", "message": f"Motion manifest not found: {manifest_path}"}
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+        clips_spec = manifest.get("clips", [])
+        default_track = int(args.get("track_index", manifest.get("track_index", 3)))
+
+    valid_specs = []
+    skipped = []
+    max_track = default_track
+    for entry in clips_spec:
+        cpath = entry.get("output_path") or entry.get("path")
+        if not cpath or not os.path.isfile(cpath):
+            skipped.append({"name": entry.get("name"), "reason": "file_missing", "path": cpath})
+            continue
+        t_idx = int(entry.get("track_index") or default_track)
+        if t_idx > max_track:
+            max_track = t_idx
+        valid_specs.append({
+            "name": entry.get("name") or os.path.basename(cpath),
+            "path": os.path.abspath(cpath),
+            "track_index": t_idx,
+            "record_frame": int(entry.get("record_frame", 0)),
+        })
+
+    if not valid_specs:
+        return {"status": "skipped", "message": "No rendered overlay files found to place.", "placed": 0, "skipped": skipped}
+
+    # Ensure target video track(s) exist (e.g. V3 above V1 base & V2 static titles)
+    while (tl.GetTrackCount("video") or 0) < max_track:
+        if not tl.AddTrack("video"):
+            break
+
+    target_bin = _get_or_create_bin(mp, bin_name=bin_name)
+    mp.SetCurrentFolder(target_bin)
+    existing_by_path = {}
+    for item in (target_bin.GetClipList() or []):
+        try:
+            fp = item.GetClipProperty("File Path")
+            if fp:
+                existing_by_path[os.path.normcase(os.path.abspath(fp))] = item
+        except Exception:
+            pass
+
+    tl_start = int(tl.GetStartFrame() or 0)
+    placed_items = []
+    errors = []
+
+    for spec in valid_specs:
+        key = os.path.normcase(spec["path"])
+        media_item = existing_by_path.get(key)
+        if not media_item:
+            imported = mp.ImportMedia([spec["path"]]) or []
+            if not imported:
+                errors.append(f"Import failed: {spec['path']}")
+                continue
+            media_item = imported[0]
+            existing_by_path[key] = media_item
+
+        clip_info = {
+            "mediaPoolItem": media_item,
+            "trackIndex": spec["track_index"],
+            "recordFrame": tl_start + spec["record_frame"],
+            "mediaType": 1,  # Video-only overlay (no empty audio track)
+        }
+        appended = mp.AppendToTimeline([clip_info]) or []
+        if appended:
+            placed_items.append({
+                "name": spec["name"],
+                "track_index": spec["track_index"],
+                "record_frame": tl_start + spec["record_frame"],
+                "path": spec["path"],
+            })
+        else:
+            errors.append(f"AppendToTimeline failed for {spec['name']} on V{spec['track_index']}")
+
+    return {
+        "status": "ok" if placed_items else "error",
+        "timeline": tl.GetName(),
+        "video_tracks": tl.GetTrackCount("video"),
+        "bin": bin_name,
+        "placed": len(placed_items),
+        "placed_items": placed_items,
+        "skipped": skipped,
+        "errors": errors,
+    }
+
+
 TOOLS = [
     {
         "name": "davinci_get_status",
@@ -383,6 +502,32 @@ TOOLS = [
             "required": ["preset"],
         },
     },
+    {
+        "name": "davinci_place_overlays",
+        "description": "Imports rendered transparent HyperFrames motion overlays (.mov/.webm) and places them video-only onto Track V3 (or requested track_index) in DaVinci Resolve Studio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {
+                    "type": "string",
+                    "description": "Project directory containing overlays/motion_manifest.json",
+                },
+                "track_index": {
+                    "type": "integer",
+                    "description": "Target video track index (default 3)",
+                },
+                "bin_name": {
+                    "type": "string",
+                    "description": "Media Pool bin name (default Motion_Overlays_V3)",
+                },
+                "clips": {
+                    "type": "array",
+                    "description": "Optional explicit list of {path, record_frame, track_index, name}",
+                    "items": {"type": "object"},
+                },
+            },
+        },
+    },
 ]
 
 TOOL_HANDLERS = {
@@ -392,6 +537,7 @@ TOOL_HANDLERS = {
     "davinci_import_timeline": _tool_import_timeline,
     "davinci_export_feedback": _tool_export_feedback,
     "davinci_apply_overlay_preset": _tool_apply_overlay_preset,
+    "davinci_place_overlays": _tool_place_overlays,
 }
 
 

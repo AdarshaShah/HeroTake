@@ -284,7 +284,11 @@ def main():
     motion_parser.add_argument("--preset", type=str, default="everyday_gold", help="Overlay Selector preset key")
     motion_parser.add_argument("--font", type=str, default="editorial", choices=["editorial", "sans"], help="Font pairing mode")
     motion_parser.add_argument("--output-name", type=str, default="motion_card.mp4", help="Output filename inside <Project_Dir>/previews/")
-    motion_parser.add_argument("--transparent", action="store_true", help="Render transparent WebM overlay")
+    motion_parser.add_argument("--transparent", action="store_true", help="Render transparent overlay (webm or mov)")
+    motion_parser.add_argument("--format", type=str, default=None, choices=["mp4", "webm", "mov"], help="Output format ('mov' = ProRes 4444 alpha native for Resolve Studio V3)")
+    motion_parser.add_argument("--track", type=int, default=3, help="Target DaVinci Resolve video track for auto-placement (default: 3)")
+    motion_parser.add_argument("--render-pack", action="store_true", help="Render all staged overlays/motion_*.html listed in motion_manifest.json")
+    motion_parser.add_argument("--place-resolve", action="store_true", help="Place rendered motion overlays live onto DaVinci Resolve Studio Track V3")
     motion_parser.add_argument("--dry-run", action="store_true", help="Write HTML composition without invoking HyperFrames render")
 
     # 18. preview (Unified Live 9:16 Preview & Instant Render Studio)
@@ -1458,35 +1462,67 @@ def main():
         print("=" * 65 + "\n")
         return
 
-    # ACTION 17: MOTION (HyperFrames Programmatic Motion Graphics)
+    # ACTION 17: MOTION (HyperFrames Programmatic Motion Graphics + Resolve V3 Placement)
     elif args.command == "motion":
-        from .motion_graphics import generate_motion_graphic
+        from .motion_graphics import generate_motion_graphic, render_motion_pack
         proj_dir = ai_edits_dir or target_dir or os.getcwd()
-        res = generate_motion_graphic(
-            proj_dir,
-            template=args.template,
-            title=args.title,
-            subtitle=args.subtitle,
-            badge=args.badge,
-            items=args.items,
-            duration_sec=args.duration,
-            preset_key=args.preset,
-            font_mode=args.font,
-            output_name=args.output_name,
-            transparent=args.transparent,
-            execute=not args.dry_run,
-        )
         print("\n" + "=" * 65)
         print("🎞️ HeroTake HyperFrames Motion Graphics Engine")
         print("=" * 65)
-        print(f"Status     : {res.get('status')}")
-        print(f"HTML Comp  : {res.get('html_path')}")
-        if res.get("output_video"):
-            print(f"Rendered   : {res['output_video']} ({res.get('fps')}fps)")
-        elif res.get("planned_output"):
-            print(f"Planned Out: {res['planned_output']}")
-        if res.get("stderr"):
-            print(f"Details    : {res['stderr']}")
+
+        if getattr(args, "render_pack", False):
+            pack_fmt = args.format or "mov"
+            pres = render_motion_pack(
+                proj_dir,
+                output_format=pack_fmt,
+                fps=60,
+                track_index=getattr(args, "track", 3),
+                execute=not args.dry_run,
+            )
+            print(f"Pack Status: {pres.get('status')} | {pres.get('rendered_count')}/{pres.get('total_clips')} rendered ({pack_fmt.upper()})")
+            print(f"Manifest   : {pres.get('manifest_path')}")
+            for err_msg in pres.get("errors", []):
+                print(f"  ⚠️ {err_msg}")
+        elif not getattr(args, "place_resolve", False):
+            res = generate_motion_graphic(
+                proj_dir,
+                template=args.template,
+                title=args.title,
+                subtitle=args.subtitle,
+                badge=args.badge,
+                items=args.items,
+                duration_sec=args.duration,
+                preset_key=args.preset,
+                font_mode=args.font,
+                output_name=args.output_name,
+                transparent=args.transparent,
+                output_format=args.format,
+                execute=not args.dry_run,
+            )
+            print(f"Status     : {res.get('status')}")
+            print(f"HTML Comp  : {res.get('html_path')}")
+            if res.get("output_video"):
+                print(f"Rendered   : {res['output_video']} ({res.get('fps')}fps, {res.get('format')})")
+            elif res.get("planned_output"):
+                print(f"Planned Out: {res['planned_output']}")
+            if res.get("stderr"):
+                print(f"Details    : {res['stderr']}")
+
+        if getattr(args, "place_resolve", False):
+            import sys as _sys
+            mcp_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "integrations", "davinci_resolve"))
+            if mcp_dir not in _sys.path:
+                _sys.path.insert(0, mcp_dir)
+            from mcp_resolve_server import _tool_place_overlays
+            r_res = _tool_place_overlays({
+                "project_dir": proj_dir,
+                "track_index": getattr(args, "track", 3),
+            })
+            print(f"Resolve V{getattr(args, 'track', 3)} : {r_res.get('status')} | placed={r_res.get('placed', 0)}")
+            if r_res.get("message"):
+                print(f"  ℹ️ {r_res['message']}")
+            for e in r_res.get("errors", []):
+                print(f"  ⚠️ {e}")
         print("=" * 65 + "\n")
         return
 

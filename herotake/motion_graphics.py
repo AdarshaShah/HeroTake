@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from .overlay_engine import OVERLAY_SELECTOR_PRESETS
 
 
@@ -320,23 +321,31 @@ def generate_motion_graphic(
     font_mode="editorial",
     output_name="motion_card.mp4",
     transparent=False,
+    output_format=None,
+    output_dir=None,
     fps=60,
+    quality="looks",
     execute=True,
 ):
     """
     Writes <Project_Dir>/overlays/<stem>.html and renders it via HyperFrames CLI
-    into <Project_Dir>/previews/<output_name> (720x1280 @ 60fps default).
+    into <output_dir> (default: <Project_Dir>/previews/) at 720x1280 @ 60fps.
+    Supports `output_format` in {"mp4", "webm", "mov"} — use "mov" (ProRes 4444
+    with alpha) for native DaVinci Resolve Studio Track V3 playback on Intel Iris Xe.
     """
     project_dir = os.path.abspath(project_dir)
     overlays_dir = os.path.join(project_dir, "overlays")
-    previews_dir = os.path.join(project_dir, "previews")
+    target_out_dir = os.path.abspath(output_dir) if output_dir else os.path.join(project_dir, "previews")
     os.makedirs(overlays_dir, exist_ok=True)
-    os.makedirs(previews_dir, exist_ok=True)
+    os.makedirs(target_out_dir, exist_ok=True)
 
     stem = os.path.splitext(os.path.basename(output_name))[0]
     html_path = os.path.join(overlays_dir, f"{stem}.html")
-    ext = ".webm" if transparent else ".mp4"
-    out_path = os.path.join(previews_dir, f"{stem}{ext}")
+    fmt = str(output_format or ("webm" if transparent else "mp4")).strip().lower().lstrip(".")
+    if fmt not in ("mp4", "webm", "mov"):
+        fmt = "mov" if transparent else "mp4"
+    use_alpha = bool(transparent or fmt in ("webm", "mov"))
+    out_path = os.path.join(target_out_dir, f"{stem}.{fmt}")
 
     html_content = build_motion_html(
         template=template,
@@ -347,7 +356,7 @@ def generate_motion_graphic(
         duration_sec=duration_sec,
         preset_key=preset_key,
         font_mode=font_mode,
-        transparent=transparent,
+        transparent=use_alpha,
     )
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(html_content)
@@ -362,17 +371,25 @@ def generate_motion_graphic(
         html_path,
         "--fps",
         str(int(fps)),
+        "--quality",
+        str(quality),
         "--output",
         out_path,
     ]
-    if transparent:
-        cmd.extend(["--format", "webm"])
+    if fmt in ("webm", "mov"):
+        cmd.extend(["--format", fmt])
 
     if not execute or not readiness["ready"]:
         return {
             "status": "needs_setup" if not readiness["ready"] else "dry_run",
             "html_path": html_path,
             "planned_output": out_path,
+            "format": fmt,
+            "transparent": use_alpha,
+            "duration_sec": float(duration_sec),
+            "fps": int(fps),
+            "preset": preset_key,
+            "template": template,
             "readiness": readiness,
             "command": cmd,
         }
@@ -385,6 +402,7 @@ def generate_motion_graphic(
             "status": "render_error",
             "html_path": html_path,
             "planned_output": out_path,
+            "format": fmt,
             "returncode": proc.returncode,
             "stderr": (proc.stderr or proc.stdout or "")[-1200:],
         }
@@ -393,9 +411,13 @@ def generate_motion_graphic(
         "status": "ok",
         "html_path": html_path,
         "output_video": out_path,
+        "format": fmt,
+        "transparent": use_alpha,
+        "duration_sec": float(duration_sec),
         "fps": int(fps),
         "preset": preset_key,
         "template": template,
+        "file_size_bytes": os.path.getsize(out_path),
     }
 
 
@@ -404,40 +426,211 @@ def generate_channel_motion_pack(
     channel="disha",
     project_title="Episode",
     preset_key=None,
+    output_format="mov",
+    track_index=3,
+    fps=60,
     execute=False,
 ):
     """
     Phase 1B helper: auto-generates channel-matched HyperFrames motion-graphic
-    HTML compositions into <Project_Dir>/overlays/ (instantaneous when execute=False).
+    HTML compositions into <Project_Dir>/overlays/ and writes
+    <Project_Dir>/overlays/motion_manifest.json for Resolve Track V3 placement.
     """
+    project_dir = os.path.abspath(project_dir)
+    overlays_dir = os.path.join(project_dir, "overlays")
+    os.makedirs(overlays_dir, exist_ok=True)
+
     ch = str(channel or "disha").lower()
     if ch == "chopchop":
         active_preset = preset_key or "chili_bistro"
         specs = [
-            ("step_card", "Step One", project_title, "STEP 1 / 4", ["Prep", "Sear", "Plate"], "motion_step_card.mp4"),
-            ("replaces_card", "Light & Crisp", "Zero Excess Oil", "REPLACES", ["Deep Frying", "Heavy Cream"], "motion_replaces.mp4"),
+            ("step_card", "Step One", project_title, "STEP 1 / 4", ["Prep", "Sear", "Plate"], "motion_step_card", 3.0, 0),
+            ("replaces_card", "Light & Crisp", "Zero Excess Oil", "REPLACES", ["Deep Frying", "Heavy Cream"], "motion_replaces", 3.0, int(fps * 4)),
         ]
     else:
         active_preset = preset_key or "road_trip"
         specs = [
-            ("hud_progress", project_title, "Journey Progress", "DISHA MIL HI GAYI", None, "motion_hud_progress.mp4"),
-            ("step_card", project_title, "Route & Highlights", "STOP 1 / 4", ["Scenic", "Workation", "Local Food"], "motion_step_card.mp4"),
+            ("hud_progress", project_title, "Journey Progress", "DISHA MIL HI GAYI", None, "motion_hud_progress", 4.0, 0),
+            ("step_card", project_title, "Route & Highlights", "STOP 1 / 4", ["Scenic", "Workation", "Local Food"], "motion_step_card", 3.0, int(fps * 5)),
         ]
 
     results = []
-    for tpl, title, sub, badge, items, out_name in specs:
-        results.append(
-            generate_motion_graphic(
-                project_dir,
-                template=tpl,
-                title=title,
-                subtitle=sub,
-                badge=badge,
-                items=items,
-                preset_key=active_preset,
-                output_name=out_name,
-                transparent=(tpl == "hud_progress"),
-                execute=execute,
-            )
+    manifest_clips = []
+    for tpl, title, sub, badge, items, stem, dur_sec, rec_frame in specs:
+        res = generate_motion_graphic(
+            project_dir,
+            template=tpl,
+            title=title,
+            subtitle=sub,
+            badge=badge,
+            items=items,
+            duration_sec=dur_sec,
+            preset_key=active_preset,
+            output_name=f"{stem}.{output_format}",
+            transparent=True,
+            output_format=output_format,
+            output_dir=overlays_dir,
+            fps=fps,
+            execute=execute,
         )
-    return {"channel": ch, "preset": active_preset, "assets": results}
+        results.append(res)
+        out_file = res.get("output_video") or res.get("planned_output")
+        manifest_clips.append({
+            "name": stem,
+            "template": tpl,
+            "html_path": res["html_path"],
+            "output_path": out_file,
+            "format": res.get("format", output_format),
+            "transparent": True,
+            "track_index": int(track_index),
+            "record_frame": int(rec_frame),
+            "duration_sec": float(dur_sec),
+            "fps": int(fps),
+            "status": "rendered" if res.get("status") == "ok" else "staged",
+            "error": res.get("stderr"),
+        })
+
+    manifest_path = os.path.join(overlays_dir, "motion_manifest.json")
+    manifest = {
+        "schema": "herotake_motion_manifest_v1",
+        "channel": ch,
+        "preset": active_preset,
+        "track_index": int(track_index),
+        "format": output_format,
+        "fps": int(fps),
+        "clips": manifest_clips,
+    }
+    with open(manifest_path, "w", encoding="utf-8") as mf:
+        json.dump(manifest, mf, indent=2)
+
+    return {
+        "channel": ch,
+        "preset": active_preset,
+        "manifest_path": manifest_path,
+        "assets": results,
+        "clips": manifest_clips,
+    }
+
+
+def render_motion_pack(
+    project_dir,
+    output_format="mov",
+    fps=60,
+    quality="looks",
+    track_index=3,
+    execute=True,
+):
+    """
+    Renders all staged HTML motion compositions listed in <Project_Dir>/overlays/motion_manifest.json
+    (or discovered `overlays/motion_*.html`) into transparent ProRes 4444 `.mov` / `.webm` clips
+    ready for DaVinci Resolve Studio Track V3 placement.
+    """
+    project_dir = os.path.abspath(project_dir)
+    overlays_dir = os.path.join(project_dir, "overlays")
+    manifest_path = os.path.join(overlays_dir, "motion_manifest.json")
+
+    manifest = None
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+        clips = manifest.get("clips", [])
+    else:
+        clips = []
+        if os.path.isdir(overlays_dir):
+            rec_cursor = 0
+            for fname in sorted(os.listdir(overlays_dir)):
+                if fname.startswith("motion_") and fname.endswith(".html"):
+                    stem = os.path.splitext(fname)[0]
+                    clips.append({
+                        "name": stem,
+                        "template": "custom",
+                        "html_path": os.path.join(overlays_dir, fname),
+                        "output_path": os.path.join(overlays_dir, f"{stem}.{output_format}"),
+                        "format": output_format,
+                        "transparent": True,
+                        "track_index": int(track_index),
+                        "record_frame": rec_cursor,
+                        "duration_sec": 3.0,
+                        "fps": int(fps),
+                        "status": "staged",
+                    })
+                    rec_cursor += int(fps * 4)
+        manifest = {
+            "schema": "herotake_motion_manifest_v1",
+            "track_index": int(track_index),
+            "format": output_format,
+            "fps": int(fps),
+            "clips": clips,
+        }
+
+    readiness = check_hyperframes_readiness()
+    fmt = str(output_format or "mov").strip().lower().lstrip(".")
+    rendered_count = 0
+    errors = []
+
+    for clip in clips:
+        html_path = clip.get("html_path")
+        if not html_path or not os.path.isfile(html_path):
+            clip["status"] = "missing_html"
+            errors.append(f"Missing HTML: {html_path}")
+            continue
+        stem = clip.get("name") or os.path.splitext(os.path.basename(html_path))[0]
+        out_path = os.path.join(overlays_dir, f"{stem}.{fmt}")
+        clip["output_path"] = out_path
+        clip["format"] = fmt
+        clip["track_index"] = int(clip.get("track_index") or track_index)
+        clip["fps"] = int(fps)
+
+        if not execute or not readiness["ready"]:
+            clip["status"] = "dry_run" if readiness["ready"] else "needs_setup"
+            continue
+
+        cmd = [
+            readiness["npx"] or "npx.cmd",
+            "--yes",
+            "hyperframes",
+            "render",
+            "-c",
+            html_path,
+            "--fps",
+            str(int(fps)),
+            "--quality",
+            str(quality),
+            "--output",
+            out_path,
+        ]
+        if fmt in ("webm", "mov"):
+            cmd.extend(["--format", fmt])
+
+        env = os.environ.copy()
+        env["HYPERFRAMES_NO_TELEMETRY"] = "1"
+        proc = subprocess.run(cmd, cwd=project_dir, env=env, capture_output=True, text=True)
+        if proc.returncode == 0 and os.path.isfile(out_path):
+            clip["status"] = "rendered"
+            clip["file_size_bytes"] = os.path.getsize(out_path)
+            clip["rendered_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            clip["error"] = None
+            rendered_count += 1
+        else:
+            clip["status"] = "render_error"
+            clip["error"] = (proc.stderr or proc.stdout or "")[-800:]
+            errors.append(f"{stem}: exit {proc.returncode}")
+
+    os.makedirs(overlays_dir, exist_ok=True)
+    manifest["format"] = fmt
+    manifest["fps"] = int(fps)
+    manifest["track_index"] = int(track_index)
+    manifest["clips"] = clips
+    with open(manifest_path, "w", encoding="utf-8") as mf:
+        json.dump(manifest, mf, indent=2)
+
+    return {
+        "status": "ok" if (rendered_count > 0 or (not execute and clips)) else ("needs_setup" if not readiness["ready"] else "empty_or_error"),
+        "manifest_path": manifest_path,
+        "format": fmt,
+        "track_index": int(track_index),
+        "total_clips": len(clips),
+        "rendered_count": rendered_count,
+        "errors": errors,
+        "clips": clips,
+    }
