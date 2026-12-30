@@ -12,6 +12,7 @@ Writes `style_profile.json` (`herotake_style_profile_v1`) and `style_profile.md`
 
 import json
 import os
+from pathlib import Path
 import shutil
 import statistics
 import subprocess
@@ -306,3 +307,59 @@ def analyze_style_reference_folder(project_dir, explicit_input=None, include_eve
     profile["md_path"] = md_path
     profile["status"] = "ok"
     return profile
+
+
+def load_style_profile(project_dir, channel=None):
+    """
+    Loads the closest `style_profile.json` for a project or its parent channel:
+      1. <Project_Dir>/style_reference/style_profile.json
+      2. <Project_Dir>/_STYLE_REFERENCES/style_profile.json
+      3. <Project_Dir>/style_profile.json
+      4. <Project_Dir>/../_STYLE_REFERENCES/style_profile.json
+      5. ~/Videos/<Channel Folder>/_STYLE_REFERENCES/style_profile.json
+    Returns `(summary_dict, path)` or `(None, None)`.
+    """
+    candidates = []
+    if project_dir:
+        base = os.path.abspath(project_dir)
+        candidates.extend([
+            os.path.join(base, "style_reference", "style_profile.json"),
+            os.path.join(base, "_STYLE_REFERENCES", "style_profile.json"),
+            os.path.join(base, "style_profile.json"),
+            os.path.join(os.path.dirname(base), "_STYLE_REFERENCES", "style_profile.json"),
+        ])
+    ch = str(channel or "").strip().lower()
+    if not ch and project_dir:
+        low = str(project_dir).lower()
+        if "chop" in low:
+            ch = "chopchop"
+        elif "disha" in low:
+            ch = "disha"
+    if ch == "chopchop":
+        candidates.append(str(Path.home() / "Videos" / "Chop Chop Ready" / "_STYLE_REFERENCES" / "style_profile.json"))
+    elif ch == "disha":
+        candidates.append(str(Path.home() / "Videos" / "Disha Mil Hi Gayi" / "_STYLE_REFERENCES" / "style_profile.json"))
+
+    for cand in candidates:
+        if not cand or not os.path.isfile(cand):
+            continue
+        try:
+            with open(cand, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            agg = data.get("aggregate") or {}
+            if not agg:
+                continue
+            summary = {
+                "source_path": os.path.abspath(cand),
+                "recommended_preset": agg.get("recommended_preset"),
+                "mood": agg.get("mood"),
+                "hook_duration_sec": agg.get("hook_duration_sec"),
+                "avg_shot_sec": agg.get("avg_shot_sec"),
+                "cuts_per_min": agg.get("cuts_per_min"),
+                "target_min_cut_sec": agg.get("target_min_cut_sec"),
+                "target_max_cut_sec": agg.get("target_max_cut_sec"),
+            }
+            return summary, os.path.abspath(cand)
+        except Exception:
+            continue
+    return None, None

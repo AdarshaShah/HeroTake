@@ -626,17 +626,34 @@ def main():
             alts.sort(key=lambda x: x['aesthetic_score'], reverse=True)
             seg['alternates'] = alts[:2]
 
+        # Load active project/channel Style Profile (if built via `herotake style_ref`)
+        style_summary = None
+        try:
+            from .style_analyzer import load_style_profile
+            style_summary, style_path = load_style_profile(ai_edits_dir, channel=channel_val)
+            if style_summary:
+                print(
+                    f"\n[STYLE-REF] Loaded Style Profile ({os.path.basename(os.path.dirname(style_path))}): "
+                    f"preset={style_summary['recommended_preset']} | hook={style_summary['hook_duration_sec']}s | "
+                    f"cuts={style_summary['target_min_cut_sec']}–{style_summary['target_max_cut_sec']}s | {style_summary['mood']}"
+                )
+        except Exception:
+            style_summary = None
+
         # Save selected segments manifest before script synthesis
         segments_json_path = os.path.join(ai_edits_dir, "selected_segments.json")
         try:
+            seg_payload = {
+                "project_title": project_title,
+                "channel": channel_val,
+                "target_duration": args.target_duration,
+                "total_duration_sec": accumulated_dur,
+                "segments": selected_segments,
+            }
+            if style_summary:
+                seg_payload["style_profile"] = style_summary
             with open(segments_json_path, "w", encoding="utf-8") as sf:
-                json.dump({
-                    "project_title": project_title,
-                    "channel": channel_val,
-                    "target_duration": args.target_duration,
-                    "total_duration_sec": accumulated_dur,
-                    "segments": selected_segments
-                }, sf, indent=2)
+                json.dump(seg_payload, sf, indent=2)
         except Exception as e:
             print(f"[WARN] Failed to write selected_segments.json: {e}")
 
@@ -1057,9 +1074,27 @@ def main():
             except Exception as ne:
                 print(f"[WARN] Error reading notes.json: {ne}")
 
+        # Inherit project/channel Style Profile defaults
+        style_summary = seg_data.get("style_profile")
+        style_preset = (style_summary or {}).get("recommended_preset")
+        try:
+            from .style_analyzer import load_style_profile
+            loaded_style, style_path = load_style_profile(project_dir, channel=channel_val)
+            if loaded_style:
+                style_summary = loaded_style
+                style_preset = loaded_style.get("recommended_preset")
+                print(
+                    f"[STYLE-REF] Applied {channel_val} Style Profile ({os.path.basename(os.path.dirname(style_path))}): "
+                    f"preset={style_preset} | target cuts={loaded_style['target_min_cut_sec']}–{loaded_style['target_max_cut_sec']}s"
+                )
+        except Exception:
+            pass
+
         accumulated_dur = sum(s.get("duration_sec", 2.0) for s in selected_segments)
         print(f"\n[SCRIPT] Synthesizing synchronized voiceover script ({len(selected_segments)} cuts, {accumulated_dur:.1f}s)...")
         script_data = generate_cinematic_narrative_script(selected_segments, project_title=project_title)
+        if style_summary and isinstance(script_data, dict):
+            script_data["style_profile"] = style_summary
         save_narrative_assets(script_data, project_dir)
         dash_path = generate_storyboard_dashboard(script_data, project_dir, project_title=project_title, channel=channel_val)
 
@@ -1080,7 +1115,13 @@ def main():
         try:
             from .motion_graphics import generate_channel_motion_pack
             from .preview_studio import generate_preview_studio_html
-            motion_pack = generate_channel_motion_pack(project_dir, channel=channel_val, project_title=project_title, execute=False)
+            motion_pack = generate_channel_motion_pack(
+                project_dir,
+                channel=channel_val,
+                project_title=project_title,
+                preset_key=style_preset,
+                execute=False,
+            )
             preview_html = generate_preview_studio_html(project_dir, default_preset=motion_pack["preset"])
             print(f"  4. Instant Preview Studio : {preview_html}")
             print(f"     Channel Motion Pack    : {len(motion_pack['assets'])} HyperFrames templates ({motion_pack['preset']}) in overlays/")
