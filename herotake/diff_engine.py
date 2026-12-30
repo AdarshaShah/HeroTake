@@ -11,7 +11,7 @@ and AI Directorial Plans:
 6. Audio Dynamics: Volume levels (dB), stereo panning, multi-track audio layers
 7. Timeline & Clip Markers: Hook flags, beat drops, climax cues, custom notes
 8. Clip Organization: Disabled/muted state, gaps, and timeline pauses
-9. Project Archive: Reads directly from AI_Projects/<ProjectName>/ in < 2ms
+9. Project Archive: Reads directly from <Project_Dir>/ (single-folder or series episode layout) in < 2ms
 """
 
 import os

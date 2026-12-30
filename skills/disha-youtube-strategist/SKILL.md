@@ -175,7 +175,7 @@ Whenever `/disha-youtube-strategist` is initiated on a shoot folder, **always ex
 
 ### 📸 STEP 2: 0.5-SECOND COMPUTER VISION KEYFRAME STORYBOARD EXTRACTION
 1. **Single-Trigger Mandate**:
-   - Check if `keyframe_manifest.json` or `temp_keyframes/` already exists in `Videos/AI_Projects/<ProjectName>`.
+   - Check if `keyframe_manifest.json` or `temp_keyframes/` already exists in `<Project_Dir>/` (or the parent `<Series_Dir>/` for Series episodes & point videos).
    - If manifest exists, **REUSE IT IMMEDIATELY**—never run redundant computer vision passes!
 2. **Granular 0.5s Sampling Extraction**:
    - If not yet extracted, execute 0.5-second (2 FPS) sampling using the global `video_editor_core` engine:
@@ -183,7 +183,7 @@ Whenever `/disha-youtube-strategist` is initiated on a shoot folder, **always ex
      python -m video_editor_core extract_keyframes --dir "<INPUT_DIR>" --fps 2.0 --chunk_duration 15.0 --channel disha --aspect 9:16
      ```
      *(Use `--aspect 16:9` for long-form episodes, or `--channel chopchop` for food reviews).*
-3. **Generated Production Assets in `Videos/AI_Projects/<ProjectName>/`**:
+3. **Generated Production Assets in `<Project_Dir>/` (or `<Series_Dir>/` root for Series)**:
    - `temp_keyframes/project_overview_sheet.jpg`: Master contact mosaic of #1 hero frame per clip.
    - `temp_keyframes/clip_XX_storyboard_partYY.jpg`: Granular 15-second chapter storybooks sampled every **0.5 seconds** with burned HUD micro-timecodes.
    - `keyframe_manifest.json`: Structured computer vision cache with motion vectors and 60fps candidate flags.

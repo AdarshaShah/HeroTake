@@ -42,7 +42,7 @@ def get_output_dir(input_dir, output_dir=None):
 
     input_dir = os.path.abspath(input_dir)
     norm_name = os.path.basename(os.path.normpath(input_dir)).lower()
-    if norm_name in ("raw_clips", "raw clips", "ai_edits", "ai_projects"):
+    if norm_name in ("raw_clips", "raw clips"):
         out = os.path.dirname(input_dir)
     else:
         out = input_dir
