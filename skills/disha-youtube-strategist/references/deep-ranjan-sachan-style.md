@@ -1,5 +1,6 @@
 # Reference Style: Deep Ranjan Sachan (Working-Pro Relatability & Transit Stakes)
 
+- **Reference Benchmark**: *OMG - This Hidden Jungle Road of Mustang Blew My Mind | Ep-03 Pokhara - Mustang | Nepal Ride 2026* (`https://youtu.be/WmhHN2Nkkns`)
 - **Reference Channel**: `@deepranjansachan` (*"Engineer to earn, Rider to enjoy, Vlogger to share"*)
 - **Local Audio Reference**: `C:\Users\91947\Videos\Disha Mil Hi Gayi\_STYLE_REFERENCES\Audio\Deep_Ranjan_Sachan_Mustang_Storytelling_Ref.mp3`
 - **Core Vibe**: A grounded working professional escaping daily routine—talking directly to the viewer like a friend over coffee/chai, sharing the real planning hurdles, transit fatigue, and raw emotional payoff.
