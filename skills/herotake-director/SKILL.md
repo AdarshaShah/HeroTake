@@ -130,39 +130,38 @@ flowchart TD
 2. **Build Channel-Locked Overlays (`overlays/`) After Trim Lock**:
    - Check the active channel's locked design standard before prompting:
      * For **`disha`**: Always use the locked channel pair unless explicitly overridden — **Modern Intro 2: Luxury Editorial Cover** (`1080×1920` RGBA thin ivory hairline frame over live scenic video, giant ivory `PlayfairDisplay-Bold` destination headline, overlapping metallic-gold `AlexBrush` *"Disha Mil Hi Gayi"*, and bottom frosted pill `EP. [XX] • [ALTITUDE]` in `Montserrat`, zero film borders) and **Outro 4: Cozy Travel Journal Scrapbook** (textured linen page with strictly **same-episode** washi-taped Polaroids, `"To be continued in EP[XX]..."`, and Subscribe sticker CTA).
-     * For **short-form / new channels**: Present the **Overlay Selector** presets (`Road Trip`, `Everyday Gold`, `Arcade Cafe`, `Acid Cyber`, `Quiet Luxury`, `Chili Bistro`, `Tokyo Cobalt`, `Western Ghats`) before generating `overlays/`.
+     * For **short-form / new channels**: Present the **Overlay Selector** (`11` presets in `OVERLAY_SELECTOR_PRESETS`, including `Everyday Gold`, `Road Trip`, `Arcade Cafe`, `Acid Cyber`, `Quiet Luxury`, `Chili Bistro`, `Tokyo Cobalt`, `Western Ghats`) before generating `overlays/`.
    - **Strict PIL Glyph Protection**: Never pass emoji (`🍕`, `✨`, `📍`) or unsupported BMP symbols to Pillow text drawers (prevents `□` tofu boxes).
 3. **Compile Master Frame-Aligned VO, Run Volume Audit & Build Resolve Package**:
    - Mix per-beat balanced speaker stems into `<PROJECT_DIR>/audio/EP[XX]_Human_VO_Master_Aligned.wav` at exact `timeline_start_sec` offsets, verify the **Per-Cut & Cross-Speaker Volume Balance Audit** (`per-cut spread <= 1.0 LU`, `|Adarsha - Divya| <= 0.3 LU`, combined `A1+A2+A3` `clipped(>0.98) == 0`), and run `herotake.resolve_generator.build_resolve_package(...)` to generate `project_timeline.fcpxml`, `resolve_manifest.json`, `project_markers.edl`, and `Deliveries/*.srt`.
 
 ---
 
-#### 🎬 Phase 2: Direct DaVinci Resolve Studio Assembly (No `Alt+A` Queue)
+#### 🎬 Phase 2: Direct DaVinci Resolve Studio 21.2+ Assembly (Native `ResolveMCP.exe`)
 1. **Work In-Place Mandate**:
    - Always assemble and edit in-place on the primary master timeline (e.g., `EP01_Master_60fps`). Never leave duplicate abandoned timelines cluttering the render cache.
-2. **Primary Mode — Direct `DaVinciResolveScript` Python API (ALWAYS USE FIRST)**:
-   - Connect **directly** to the running **DaVinci Resolve Studio** process via `DaVinciResolveScript` (`dvr.scriptapp("Resolve")`, loading `C:\ProgramData\Blackmagic Design\DaVinci Resolve\Support\Developer\Scripting\Modules` and `C:\Program Files\Blackmagic Design\DaVinci Resolve\fusionscript.dll`).
-   - **Do NOT use the `davinci-resolve` MCP (`davinci_get_status` / `davinci_import_timeline`) Lua IPC queue (`Alt+A` fallback)** when DaVinci Resolve Studio is installed/running.
-   - If DaVinci Resolve Studio is **not running** or `dvr.scriptapp("Resolve")` returns `None`: **STOP and inform the creator** to launch DaVinci Resolve Studio (with *External Scripting → Local* enabled); never silently dump files and tell them to press `Alt+A` without permission.
-   - Execute via `DaVinciResolveScript`:
+2. **Primary Mode — Native `ResolveMCP.exe` (`davinci-resolve` MCP)**:
+   - Connect via Blackmagic Design's **native built-in `ResolveMCP.exe`** (`davinci-resolve` MCP: `get_resolve_status`, `run_script`, `describe_timeline`, `get_image`, `get_thumbnails`, `describe_grade`, `search_scripting_api`) — no custom Resolve MCP wrapper is used.
+   - If DaVinci Resolve Studio is **not running**: **STOP and inform the creator** to launch DaVinci Resolve Studio (with *External Scripting → Local* enabled); never silently dump offline FCPXML files without explicit confirmation.
+   - Execute via `run_script` (native Resolve Studio scripting API):
      1. Load or create project (`EP[XX]_...`), enable `720×1280 @ 60fps` editing/Smart Render Cache during interactive review (`Laptop_IrisXe_FastVertical_60fps`), and **switch to `1080×1920` (`1080p` vertical) or `1920×1080` (`1080p` horizontal)** for final Deliver export so uploads are always full `1080p` crispness.
      2. Import `project_timeline.fcpxml` directly via `mediaPool.ImportTimelineFromFile(fcpxml_path, {"timelineName": ..., "importSourceClips": True, "sourceClipsPath": <RAW_MEDIA_DIR>})`.
-     3. **Mandatory Audio Separation & Clean-Track Pass (ALWAYS Separate Camera Audio from Video Clips)**:
-        - Video cuts on `V1` (`Hero_Video_Cuts`) must **never** carry linked camera audio tracks alongside them—**always separate audio from video clips** cleanly.
-        - Extract any kept `spotlight_lcut` / live environmental SFX (e.g., Steam Engine Roar) as standalone `.wav` stems inside `<PROJECT_DIR>/audio/cam_foley_lcut/` and place them on dedicated `A1` (`Live_Foley_LCut`).
-        - Import `<PROJECT_DIR>/audio/EP[XX]_Human_VO_Master_Aligned.wav` onto `A2` (`Human_VO_Aligned`) and `<PROJECT_DIR>/audio/EP[XX]_MultiMood_BGM_Master.wav` onto `A3` (`MultiMood_BGM_Master`) directly via `mediaPool.ImportMedia(...)`.
-        - Delete any unused/duplicate video tracks, offline FCPXML audio placeholder tracks, and all muted/disabled raw camera scratch clips so the final Resolve timeline has **zero unused layers** (`V1` cuts, `V2` overlays, `A1` separated live SFX, `A2` VO, `A3` BGM).
-     4. **Mandatory `V2` Exact-Frame Overlay Export & Post-Assembly Stabilization**:
-        - Render `V2` overlays (**Modern Intro 2 — Luxury Editorial Cover**, `Chapter HUDs`, `Outro 4`) as exact frame-count **ProRes 4444 Alpha `.mov`** clips (with smooth `~0.22s` alpha fade-in/out) matching exact `V1` host cut boundaries—never leave raw PNG stills at Resolve's default `300`-frame duration causing cross-cut overflows.
-        - **Immediate Post-Assembly Stabilization**: Always stabilize all `V1` video clips immediately after timeline generation in Resolve Studio. Note: Resolve's Python API (`DaVinciResolveScript`) exposes per-item `TimelineItem.Stabilize()`, whereas selecting all `V1` clips in Resolve's Edit UI (`Ctrl+A` / `V1` lasso → *Inspector → Stabilization → Stabilize*) stabilizes the entire `V1` track in one fast batch—run/trigger batch multi-clip stabilization right after `V1`/`V2`/`A1`–`A3` assembly completes.
+     3. **Mandatory Audio Separation & Canonical Track Map A**:
+        - **Track A1**: `Scratch_Audio_Muted` (camera scratch audio muted; video cuts on `V1` never leave unmuted room chatter)
+        - **Track A2**: `Background_Music` (ducked `-18 dB` under speech, `-4 dB` breathing room, muted/dipped on spotlight L-Cuts)
+        - **Track A3**: `SFX_Crunch` / Foley & separated live `spotlight_lcut` `.wav` stems (`0 dB`)
+        - **Track A4**: `Master_Dialogue_VO` (solo) or `VO_Divya` (dual-layer, `-16.0 LUFS`)
+        - **Track A5**: `VO_Adarsha` (dual-layer, individual trimmed clips, `-16.0 LUFS`)
+        - **Track A6**: `VO_Master_Ref` (muted dual-layer safety reference)
+        - Delete any unused/duplicate video tracks and offline FCPXML placeholder tracks so the final Resolve timeline stays spotless.
+     4. **Mandatory `V2`/`V3` Exact-Frame Overlay Export & Post-Assembly Stabilization**:
+        - Render `V2` overlays (**Modern Intro 2 — Luxury Editorial Cover**, `Chapter HUDs`, `Outro 4`) and `V3` HyperFrames motion cards as exact frame-count **ProRes 4444 Alpha `.mov`** clips (with smooth `~0.22s` alpha fade-in/out) matching exact `V1` host cut boundaries—never leave raw PNG stills at Resolve's default `300`-frame duration causing cross-cut overflows.
+        - **Immediate Post-Assembly Stabilization**: Always stabilize all `V1` video clips immediately after timeline generation in Resolve Studio (`TimelineItem.Stabilize()` or batch UI stabilization).
      5. Set the imported timeline active (`proj.SetCurrentTimeline(tl)`) and switch UI straight to the Edit page (`resolve.OpenPage("edit")`).
 3. **Timeline Structure & Pacing Scope**:
-   - **Top Video Track (`V3`/`V2`)**: Overlays, Intro, Chapter HUDs, Outro.
-   - **Base Video Track (`V2`/`V1`)**: Contiguous frame-accurate cuts (`4–6 frame` visual pre-roll / J-cut lead where helpful).
-   - **Audio Tracks**:
-     * **Camera Audio**: Non-L-Cut scratch clips muted; approved `spotlight_lcut` clips live (`0dB`).
-     * **Dialogue (`Human_VO_Aligned` / `VO_Divya` `A4` & `VO_Adarsha` `A5`)**: Broadcast-cleaned `-16 LUFS` synced human voiceover.
-     * **Background Music (`BGM`)**: Ducked `-22dB to -24dB` under speech, `-12dB` on breathing transitions, dropped `-30dB`/Mute on spotlight L-Cuts.
+   - **Track V3**: Transparent HyperFrames motion graphics (`ProRes 4444 .mov` alpha).
+   - **Track V2**: Static/alpha Intro, Chapter HUDs, Outro.
+   - **Track V1**: Contiguous frame-accurate cuts (`4–6 frame` visual pre-roll / J-cut lead where helpful).
    - **Format Pacing Calibration**:
      * **Short-Form Reels / Shorts (`<= 90s`)**: Follow `24.0s–27.0s` / `ASL 2.2s–2.8s` + infinite 4-frame loop seam (see Retention Physics section below).
      * **Long-Form Vlogs (`> 90s`)**: Follow `130–138 WPM` (`3.0s–7.0s` avg cut cadence, no loop seam, 8–10s Outro 4 Travel Journal).

@@ -16,24 +16,13 @@ import shutil
 import statistics
 import subprocess
 import time
+from .config import get_npx_cmd, get_hf_env
 
 VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".webm", ".m4v")
 
 
-def _get_npx_cmd():
-    if os.name == "nt":
-        return shutil.which("npx.cmd") or shutil.which("npx")
-    return shutil.which("npx")
-
-
-def _hf_env():
-    env = os.environ.copy()
-    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
-    return env
-
-
 def _run_measure(subcmd, video_path, extra_args=None, timeout_sec=120):
-    npx_cmd = _get_npx_cmd()
+    npx_cmd = get_npx_cmd()
     if not npx_cmd:
         return None, "npx.cmd/npx not found"
     cmd = [npx_cmd, "--yes", "hyperframes", "measure", subcmd, os.path.abspath(video_path)]
@@ -46,7 +35,7 @@ def _run_measure(subcmd, video_path, extra_args=None, timeout_sec=120):
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=_hf_env(),
+            env=get_hf_env(),
             timeout=timeout_sec,
         )
     except subprocess.TimeoutExpired:

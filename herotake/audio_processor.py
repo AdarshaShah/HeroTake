@@ -7,12 +7,18 @@ import subprocess
 import numpy as np
 
 try:
-    from .config import FFMPEG_PATH
+    from .config import FFMPEG_PATH, get_npx_cmd, get_hf_env
 except ImportError:
     try:
-        from herotake.config import FFMPEG_PATH
+        from herotake.config import FFMPEG_PATH, get_npx_cmd, get_hf_env
     except Exception:
         FFMPEG_PATH = "ffmpeg"
+        def get_npx_cmd():
+            return shutil.which("npx.cmd") or shutil.which("npx") if os.name == "nt" else shutil.which("npx")
+        def get_hf_env():
+            env = os.environ.copy()
+            env["HYPERFRAMES_NO_TELEMETRY"] = "1"
+            return env
 
 def decode_audio_to_numpy(audio_path, sample_rate=22050):
     """
@@ -42,22 +48,14 @@ def decode_audio_to_numpy(audio_path, sample_rate=22050):
         print(f"[AUDIO] Error decoding audio via FFmpeg: {e}")
         return None, 0
 
-def _get_npx_cmd():
-    if os.name == "nt":
-        return shutil.which("npx.cmd") or shutil.which("npx")
-    return shutil.which("npx")
-
-
 def detect_beats_with_hyperframes(audio_path, timeout_sec=45):
     """
     Runs `hyperframes beats <audio_path> --json` (v0.10.82+) to extract accurate
     musical beat times and BPM. Returns dict or None if unavailable/empty.
     """
-    npx_cmd = _get_npx_cmd()
+    npx_cmd = get_npx_cmd()
     if not npx_cmd or not audio_path or not os.path.isfile(audio_path):
         return None
-    env = os.environ.copy()
-    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
     try:
         proc = subprocess.run(
             [npx_cmd, "--yes", "hyperframes", "beats", os.path.abspath(audio_path), "--json"],
@@ -65,7 +63,7 @@ def detect_beats_with_hyperframes(audio_path, timeout_sec=45):
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=env,
+            env=get_hf_env(),
             timeout=timeout_sec,
         )
     except Exception:

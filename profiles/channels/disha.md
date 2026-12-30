@@ -56,10 +56,11 @@
   - **Show, Don't Narrate the Screen**: NEVER write dry literal descriptions of what the viewer already sees on camera. Write **real couple banter, reactions, teasing, and emotions** across consecutive cuts.
   - **Open-Loop & Connective Story Bridge Law**: Every episode MUST establish a clear forward mission/curiosity stake in Chapter 1, and every chapter transition MUST use a "But / Next / Payoff" bridge (never isolated standalone captions). Dialogue thoughts should flow across 2–3 cuts seamlessly.
   - **Divya Leads (`~65–70%`), Adarsha Is Her Hero (`~30–35%`)**: Divya carries the expressive energy, curiosity, and storytelling flow; Adarsha steps in lightly as her calm, witty, protective Hero & Anchor (reassuring, teasing, dropping smart tips or romantic payoffs).
-- **Sound Hierarchy**:
-  - **A1**: Dialogue / VO centered at -1.5 dB True Peak.
-  - **A2**: Acoustic / Indie folk background bed ducked to -14 dB during dialogue.
-  - **A3**: Micro-foley (car doors closing, engine start, rain on windshield, clinking tea glasses).
+- **Sound Hierarchy (Canonical Track Map A)**:
+  - **A1**: `Scratch_Audio_Muted` (camera scratch audio muted).
+  - **A2**: `Background_Music` (Acoustic / Indie folk bed ducked to `-18 dB` under speech, `-4 dB` breathing room, muted/dipped on L-Cuts).
+  - **A3**: `SFX_Crunch` / Micro-foley & separated live L-Cuts (`0 dB` — car doors, engine start, rain on windshield, clinking tea glasses, candid banter).
+  - **A4 (`VO_Divya`) & A5 (`VO_Adarsha`)**: Individual frame-aligned speaker clips leveled to `-16.0 ± 0.5 LUFS` (True Peak `<= -1.5 dBTP`), with muted `VO_Master_Ref` on **A6**.
 
 ---
 

@@ -625,152 +625,8 @@ def generate_fcpxml_timeline(manifest, output_filepath, aspect="9:16", include_o
         
     return output_filepath
 
-def generate_remotion_spec(timeline_cfg, output_filepath, target_fps=60.0, width=1080, height=1920):
-    """
-    Generates a deterministic Remotion Composition JSON specification (remotion_timeline.json).
-    Enables zero-friction programmatic video rendering in Remotion / React:
-    - Exact frame numbers (start, duration, inFrame, outFrame)
-    - Video track clips
-    - Overlay assets
-    - Audio stems (music, VO)
-    """
-    int_fps = int(round(target_fps)) if round(target_fps) > 0 else 60
-    segments = timeline_cfg.get("segments", [])
-    overlays = timeline_cfg.get("overlays", [])
-    music_file = timeline_cfg.get("music_path") or timeline_cfg.get("music_file")
-    
-    total_duration_frames = sum(s.get("duration_frames", int(round(s.get("duration_sec", 2.0) * int_fps))) for s in segments)
-    
-    video_track = []
-    acc_frames = 0
-    for idx, seg in enumerate(segments):
-        clip_path = seg.get("clip_path") or seg.get("filename", "")
-        dur_f = seg.get("duration_frames", int(round(seg.get("duration_sec", 2.0) * int_fps)))
-        in_sec = float(seg.get("start_sec", 0.0))
-        in_f = int(round(in_sec * int_fps))
-        out_f = in_f + dur_f
-        
-        video_track.append({
-            "index": idx,
-            "filename": os.path.basename(clip_path),
-            "src": clip_path,
-            "from": acc_frames,
-            "durationInFrames": dur_f,
-            "inFrame": in_f,
-            "outFrame": out_f,
-            "role": seg.get("role", f"Cut {idx+1}")
-        })
-        acc_frames += dur_f
-        
-    overlay_track = []
-    for o_idx, ov in enumerate(overlays):
-        ov_path = ov.get("filepath") or ov.get("path", "")
-        rec_f = ov.get("record_frame", 0)
-        dur_f = ov.get("duration_frames", int_fps * 2)
-        overlay_track.append({
-            "index": o_idx,
-            "filename": os.path.basename(ov_path),
-            "src": ov_path,
-            "from": rec_f,
-            "durationInFrames": dur_f,
-            "headline": ov.get("headline", ""),
-            "subline": ov.get("subline", "")
-        })
-        
-    audio_tracks = []
-    # Track A1: Voiceover Spine
-    vo_file = timeline_cfg.get("vo_path")
-    if vo_file and os.path.exists(vo_file):
-        audio_tracks.append({
-            "track": 1,
-            "name": "Track A1: Voiceover Spine",
-            "type": "voiceover",
-            "filename": os.path.basename(vo_file),
-            "src": os.path.abspath(vo_file),
-            "from": 0,
-            "durationInFrames": total_duration_frames,
-            "volume": 1.0
-        })
-
-    # Track A2: Ambient Foley & Live Reaction (B-Roll Speech Alignment)
-    camera_audio_clips = []
-    c_acc_frames = 0
-    for idx, seg in enumerate(segments):
-        clip_path = seg.get("clip_path") or seg.get("filename", "")
-        dur_f = seg.get("duration_frames", int(round(seg.get("duration_sec", 2.0) * int_fps)))
-        in_sec = float(seg.get("start_sec", 0.0))
-        in_f = int(round(in_sec * int_fps))
-        out_f = in_f + dur_f
-        
-        seg_action = seg.get("audio_action") or seg.get("acoustic_vector", {}).get("audio_action", "ambient")
-        seg_cat = seg.get("audio_category") or seg.get("acoustic_vector", {}).get("broll_audio_category", "pure_ambient")
-        is_lcut = seg.get("is_l_cut_candidate") or (seg_action == "spotlight_lcut")
-        
-        vol = 0.0
-        if is_lcut or seg_cat == "candid_reaction":
-            vol = 1.0  # 0dB dialogue spotlight
-        elif seg_action == "foley_texture" or seg_cat == "diegetic_foley":
-            vol = 0.18 # -15dB environmental foley
-        elif timeline_cfg.get("audio_mode") in ("preview", "cam_audio", "hybrid"):
-            vol = 0.80
-            
-        camera_audio_clips.append({
-            "index": idx,
-            "filename": os.path.basename(clip_path),
-            "src": clip_path,
-            "from": c_acc_frames,
-            "durationInFrames": dur_f,
-            "inFrame": in_f,
-            "outFrame": out_f,
-            "category": seg_cat,
-            "action": seg_action,
-            "volume": vol
-        })
-        c_acc_frames += dur_f
-        
-    audio_tracks.append({
-        "track": 2,
-        "name": "Track A2: Ambient Foley & Live Reaction",
-        "type": "camera_live_audio",
-        "items": camera_audio_clips
-    })
-
-    # Track A3: Background Music Bed
-    if music_file and os.path.exists(music_file):
-        audio_tracks.append({
-            "track": 3,
-            "name": "Track A3: Music Bed",
-            "type": "music_bed",
-            "filename": os.path.basename(music_file),
-            "src": os.path.abspath(music_file),
-            "from": 0,
-            "durationInFrames": total_duration_frames,
-            "volume": 0.20 if vo_file else 0.85
-        })
-        
-    spec = {
-        "version": "1.0.0",
-        "format": "remotion-composition",
-        "fps": int_fps,
-        "width": width,
-        "height": height,
-        "durationInFrames": total_duration_frames,
-        "durationSec": round(total_duration_frames / int_fps, 2),
-        "tracks": {
-            "video": video_track,
-            "overlays": overlay_track,
-            "audio": audio_tracks
-        }
-    }
-    
-    with open(output_filepath, "w", encoding="utf-8") as f:
-        json.dump(spec, f, indent=2)
-        
-    return output_filepath
-
-
-# Note: DaVinci Resolve Master Timeline assembly is handled via native FCPXML 1.10
-# (generate_fcpxml_timeline), and live sync is handled via Alt+A / Alt+R hotkeys.
+# Note: DaVinci Resolve Studio assembly uses native ResolveMCP.exe + FCPXML 1.10
+# (generate_fcpxml_timeline).
 
 def build_resolve_package(
     footage_files=None,
@@ -786,11 +642,10 @@ def build_resolve_package(
     **kwargs
 ):
     """
-    Compiles the complete DaVinci Resolve Studio package inside the project archive:
+    Compiles the offline DaVinci Resolve Studio interchange package inside the project folder:
     - project_timeline.fcpxml (FCPXML 1.10 Master Timeline)
     - project_markers.edl (CMX 3600 marker cues)
-    - remotion_timeline.json (Deterministic Remotion Composition Spec)
-    - Synchronized via Alt+A (Forward Sync) and Alt+R (Reverse Sync)
+    - resolve_manifest.json (timeline manifest)
     """
     footage_files = footage_files or []
     segments = segments or []
@@ -1098,12 +953,7 @@ def build_resolve_package(
     edl_path = os.path.join(output_dir, "project_markers.edl")
     if timelines:
         generate_edl_markers(timelines[0].get("markers", []), edl_path, fps=target_fps)
-        
-    # Generate Deterministic Remotion Composition Spec (for programmatic React rendering)
-    remotion_path = os.path.join(output_dir, "remotion_timeline.json")
-    if timelines:
-        generate_remotion_spec(timelines[0], remotion_path, target_fps=target_fps, width=tl_width, height=tl_height)
-        
+
     # Generate YouTube Shorts & Instagram Reels Social Publishing Suite
     try:
         from .narrative_engine import generate_social_publishing_package

@@ -8,8 +8,9 @@ markers, and <Project_Dir>/foley_cue_sheet.json.
 
 import json
 import os
+from pathlib import Path
 
-DEFAULT_SFX_VAULT_DIR = r"C:\Users\91947\Videos\Audio_Library\SFX_Vault"
+DEFAULT_SFX_VAULT_DIR = str(Path.home() / "Videos" / "Audio_Library" / "SFX_Vault")
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac")
 
 FOLEY_TAXONOMY = {

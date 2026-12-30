@@ -192,5 +192,19 @@ def format_eta(elapsed, current, total):
     return f"Elapsed: {elapsed:.1f}s | ETA: {eta:.1f}s"
 
 
+def get_npx_cmd():
+    """Returns the platform-safe npx executable (`npx.cmd` on Windows)."""
+    if os.name == "nt":
+        return shutil.which("npx.cmd") or shutil.which("npx")
+    return shutil.which("npx")
+
+
+def get_hf_env():
+    """Returns process env with HyperFrames telemetry disabled."""
+    env = os.environ.copy()
+    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
+    return env
+
+
 
 

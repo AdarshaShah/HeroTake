@@ -365,7 +365,7 @@ def calculate_timeline_diff(project_dir=None, fps=60.0):
         return {
             "status": "no_data",
             "project_dir": project_dir,
-            "message": f"No live timeline feedback found in {project_dir}. Press Alt+R in Resolve to export."
+            "message": f"No live timeline feedback found in {project_dir}. Export EDL/FCPXML via native ResolveMCP.exe (`run_script`) or Resolve File > Export > Timeline."
         }
 
     # 3. Load Expected Plan

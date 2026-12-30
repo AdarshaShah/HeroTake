@@ -12,20 +12,16 @@ import os
 import shutil
 import subprocess
 import time
+from .config import get_npx_cmd, get_hf_env
 from .overlay_engine import OVERLAY_SELECTOR_PRESETS
 
 
 SUPPORTED_TEMPLATES = ("step_card", "replaces_card", "split_header", "hud_progress")
 
 
-def _get_npx_cmd():
-    """Returns the executable path for npx.cmd / npx on Windows or POSIX."""
-    return shutil.which("npx.cmd") or shutil.which("npx")
-
-
 def check_hyperframes_readiness():
     """Checks whether Node.js, npx(.cmd), and FFmpeg are available for HyperFrames."""
-    npx_bin = _get_npx_cmd()
+    npx_bin = get_npx_cmd()
     ffmpeg_bin = shutil.which("ffmpeg")
     return {
         "ready": bool(npx_bin and ffmpeg_bin),
@@ -394,9 +390,7 @@ def generate_motion_graphic(
             "command": cmd,
         }
 
-    env = os.environ.copy()
-    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
-    proc = subprocess.run(cmd, cwd=project_dir, env=env, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=project_dir, env=get_hf_env(), capture_output=True, text=True)
     if proc.returncode != 0 or not os.path.isfile(out_path):
         return {
             "status": "render_error",
@@ -602,9 +596,7 @@ def render_motion_pack(
         if fmt in ("webm", "mov"):
             cmd.extend(["--format", fmt])
 
-        env = os.environ.copy()
-        env["HYPERFRAMES_NO_TELEMETRY"] = "1"
-        proc = subprocess.run(cmd, cwd=project_dir, env=env, capture_output=True, text=True)
+        proc = subprocess.run(cmd, cwd=project_dir, env=get_hf_env(), capture_output=True, text=True)
         if proc.returncode == 0 and os.path.isfile(out_path):
             clip["status"] = "rendered"
             clip["file_size_bytes"] = os.path.getsize(out_path)

@@ -2,7 +2,7 @@
 Unified Live Preview & Instant Render Studio ("No-Timeline" Mode)
 -----------------------------------------------------------------
 Provides a single 9:16 live preview player with instant toggles:
-  - Overlay Preset (8 presets from OVERLAY_SELECTOR_PRESETS)
+  - Overlay Preset (11 presets from OVERLAY_SELECTOR_PRESETS)
   - Font Pairing (Editorial Serif Italic vs Bold Sans)
   - Sound Effects (on/off), Kinetic Captions (on/off), Background Music (on/off)
   - One-click headless FFmpeg render to 720x1280 @ 60fps MP4

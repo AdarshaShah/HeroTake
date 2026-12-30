@@ -65,7 +65,7 @@
 5. **No Flop / Crisp Verification**:
    - Crust or bread lift shots must explicitly demonstrate structural crispness (zero-flop) under good lighting.
 6. **60fps Delivery & Frame-Edge Hygiene**:
-   - Always capture and export at `720×1280 @ 60fps` (never `30fps`, per `Laptop_IrisXe_FastVertical_60fps` in `GEMINI.md`). Strip manufacturer/warranty stickers from pan handles and appliances before rolling, and keep bare feet, flip-flops, and kitchen clutter strictly outside the lower corners.
+   - Edit/review at `720×1280 @ 60fps` (`Laptop_IrisXe_FastVertical_60fps`) and **export final uploads at `1080×1920 @ 60fps`** (never `30fps`, never `720p` final upload). Strip manufacturer/warranty stickers from pan handles and appliances before rolling, and keep bare feet, flip-flops, and kitchen clutter strictly outside the lower corners.
 7. **Mandatory Playable Video Dashboard & Interactive Alternate Swapper**:
    - The Phase 1A Interactive Storyboard Dashboard (`storyboard_dashboard.html`) MUST ALWAYS be compiled with embedded, browser-compatible HTML5 `<video>` players for every cut and a full-sequence master cut preview player (`full_preview_reel.mp4`).
    - All candidate alternate takes must be interactive and clickable with their own generated video previews (`previews/alt_{seq}_{alt_idx}.mp4`). Clicking an alternate take must smoothly scroll right in a horizontal take carousel to display an identical preview card for that alternate take, complete with its own video player, timecode, aesthetic score, and one-click `[⇄ Use This Alternate Take]` take-swapping.

@@ -16,7 +16,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
    - **Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)**:
      * **🛑 Breakpoint 1A: Interactive Clip Selection Dashboard (BEFORE Script Generation)**:
        - Before synthesizing the voiceover script and before recording audio, compile `<PROJECT_DIR>/storyboard_dashboard.html` in **Phase 1A Clip Selection Mode** (with embedded HTML5 `<video>` players, full-source scrubbing proxies `previews/src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, and `full_preview_reel.mp4`).
-       - **Single Episode-Folder Link Law**: Always compile and share ONLY the single `file:///<PROJECT_DIR>/storyboard_dashboard.html` URL inside `<Project_Dir>/`. Never create or share duplicate dashboard links in `.gemini/brain/`.
+       - **Single Episode-Folder & Windows Copy-Paste Path Law**: Always compile `<PROJECT_DIR>/storyboard_dashboard.html` (and `voiceover_studio.html`) inside `<Project_Dir>/`. Never create duplicate dashboard links in `.gemini/brain/`. Always provide the full copy-pasteable Windows path (e.g. `C:\Users\91947\Videos\...\storyboard_dashboard.html`) so the creator can open it in Chrome/Edge (clicking `file:///` opens Antigravity's internal preview pane, which blocks local `<video>` playback).
        - **Bake-In Algorithmic Go / No-Go Pre-Flight Feasibility Scorecard Directly into Dashboard**:
          * Predictive viral retention feasibility score (0–100%) and verdict badge embedded prominently at the very top of `storyboard_dashboard.html` so the creator never needs to open or refer to another file.
          * Evaluates the 5 Retention Vectors:
@@ -67,7 +67,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * If a safety snapshot is needed, duplicate the prior state with a `_Backup` suffix, but keep the active master timeline as the primary working sequence.
    - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve Studio**:
      * **Primary Mode (Native Resolve Studio 21.2+ MCP)**: Connect via Blackmagic's native `ResolveMCP.exe` (`davinci-resolve` MCP: `run_script`, `describe_timeline`, `get_image`, `get_thumbnails`, `describe_grade`, `search_scripting_api`) to active DaVinci Resolve Studio, automatically creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline.
-     * **Offline Interchange Fallback (STOP & Ask First)**: If DaVinci Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML generation. **STOP and inform the creator**, and only generate the offline DaVinci Resolve Timeline Package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) after explicit creator confirmation.
+     * **Offline Interchange Fallback (STOP & Ask First)**: If DaVinci Resolve Studio MCP is not connected, **NEVER silently fall back** to manual FCPXML generation. **STOP and inform the creator**, and only generate the offline DaVinci Resolve Timeline Package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) after explicit creator confirmation.
    - **Multi-Track Dialogue & Sound Hierarchy**:
      * **Solo Voiceover Projects**:
        - **Track A1**: Camera Scratch Audio (`Scratch_Audio_Muted`, muted)
@@ -84,9 +84,9 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * **Individual Clip Granularity Mandate**: Never flatten dual dialogue into a single continuous track. Always place each speaker's lines as individual trimmed clips at their exact visual cut frame markers so the creator can adjust clip gain, Fairlight EQ, and timing independently.
      * **Permanent Audio Recording Folder**: The latest user voiceover recording is always located at `C:\Users\91947\Documents\Sound Recordings`. Automatically discover and ingest from this folder.
    - **Enforce Selected Overlay Design Across All Timeline Text Elements**:
-     * Apply the overlay preset confirmed by the creator at Breakpoint 1B across all titles, lower thirds, and hook text in DaVinci Resolve Text+:
+     * Apply the overlay preset confirmed by the creator at Breakpoint 1B (11 presets in `OVERLAY_SELECTOR_PRESETS`) across titles, lower thirds, and hook text:
        - **Editorial Tuck Overlap**: Enforce tight line spacing (`Line Spacing: 0.780 – 0.820` or Track V2 / V1 dual-layering) so Line 1 italic descenders overlap Line 2 by ~16px for depth.
-       - **Gaming Café Diffuse Halo Shadow**: Shading Element 2 enabled with white/soft glow (`Softness: 16.0–18.0`, `Glow: 0.65`) + Element 3 ambient drop shadow (`Softness: 12.0`, `Opacity: 0.88`). Zero harsh comic-book outlines.
+       - **Shadow Standard by Format**: Use **Gaming Café Diffuse Halo Shadow** (Element 2 soft glow `Softness: 16.0–18.0`, `Glow: 0.65` + Element 3 ambient drop shadow `Softness: 12.0`, `Opacity: 0.88`) on **short-form kinetic hooks / Text+ overlays**. Use **crisp `Blur 0` directional drop shadows** (`Opacity 75%`, `Distance 4px`) on **Disha Magazine-Editorial Covers, Chapter HUDs, and Outro 4**. Zero harsh comic-book outlines.
 
 
 4. **Dual-Platform Publishing Constitution (YouTube & Instagram) — Phase 4**:
@@ -120,9 +120,10 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
         - Log the entry in the `Directorial Feedback Changelog` table with `Date`, `Episode / Project`, `Raw Creator Feedback`, `Root-Cause Analysis`, and `Crystallized Rule Committed`.
      4. **Pre-Flight Ingestion**: Before assembling any future episode or draft, always load and strictly obey all active learned rules for that channel. Never repeat an editorial mistake once committed to memory.
 
-6. **Mandatory Laptop Hardware Performance Preset (Iris Xe & 4-Core CPU)**:
-   - **Enforce Preset Everywhere**: All newly initialized DaVinci Resolve projects, FCPXML imports, and bridge sync operations must enforce the `Laptop_IrisXe_FastVertical_60fps` configuration:
-     * **Timeline & Render Format**: `720x1280 HD 720P @ 60fps` (Vertical resolution enabled) for zero-dropped-frame editing and fast hardware rendering in Resolve Studio.
+6. **Mandatory Laptop Hardware Performance Preset (Iris Xe & 4-Core CPU) + `1080p` Final Delivery**:
+   - **Enforce Preset Everywhere**: All newly initialized DaVinci Resolve projects, FCPXML imports, and bridge sync operations must enforce the `Laptop_IrisXe_FastVertical_60fps` configuration during editing/review:
+     * **Timeline & Proxy Edit Format**: `720x1280 HD 720P @ 60fps` (Vertical resolution enabled) for zero-dropped-frame editing and fast scrubbing on Iris Xe.
+     * **Final Deliver Export Resolution**: **Always render final uploads in `1080p`** (`1080x1920 @ 60fps` for vertical 9:16; `1920x1080 @ 60fps` for horizontal 16:9) — never ship a `720p` final upload.
      * **Optimized & Proxy Media**: `DNxHR SQ` (Resolution: `Half`), strictly avoiding ProRes HQ to protect SSD space and bus bandwidth.
      * **Render Cache**: `Smart` mode (`DNxHR SQ`), strictly enabled in DaVinci Resolve Studio with background caching after `3 seconds`.
      * **Background Auto-Caching**: `Composites` and `Fusion Effects` caching strictly enabled in user mode.
@@ -162,11 +163,12 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * `herotake diff --dir "<DIR>"` : Audit live timeline edits against directorial plan (`< 2 ms`).
      * `herotake publish --channel <name>` : Generate fresh `youtube_social_package.md` and execute Phase 4 dual publishing gate.
      * `herotake audio` (or `vault` / `bgm`) : Browse, search, and manage the 7-Pillar Background Music Vault.
+   - **CLI Invocation Note**: Run via `python -m herotake <command>` (if bare `herotake` is not on `PATH`).
    - **Engineering Rules**:
      * Use Python 3.10+ standard libraries and NumPy vectorization for performance.
      * Keep `audio_scanner.py` execution latency under `30ms` per clip.
      * Preserve Breakpoint 1A/1B (Clips First, Script Second, Overlay Selection, Human VO Check) and STOP-and-ask Offline Interchange Fallback.
-     * Enforce `720x1280 @ 60fps` (`720p`) and `Smart` Render Cache (`Laptop_IrisXe_FastVertical_60fps`) across all timelines and renders.
+     * Edit & cache at `720x1280 @ 60fps` (`Smart` Render Cache, `Laptop_IrisXe_FastVertical_60fps`); **final Deliver export at `1080x1920 @ 60fps` (vertical) or `1920x1080 @ 60fps` (horizontal)**.
 
 
 

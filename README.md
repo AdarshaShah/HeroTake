@@ -106,12 +106,15 @@ flowchart TD
 - **Phase 1B: Synchronized Voiceover Script & Teleprompter**: Only after clips are confirmed, `narrative_script.md` is synthesized specifically customized to the approved shots and exact timings. The dashboard updates to **Teleprompter Mode** for seamless voiceover recording. Zero out-of-sync lines, zero wasted tokens.
 
 ### 3. Direct DaVinci Resolve Timeline Assembly
-- **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connects via live MCP stdio to active DaVinci Resolve Studio, applies the `Laptop_IrisXe_FastVertical_60fps` preset (`720x1280 @ 60fps`, DNxHR SQ Half proxy), and constructs the timeline automatically with sample-accurate cuts and Fairlight audio ducking.
-- **Offline Interchange Package (FCPXML 1.10)**: If Resolve Studio is not running, compiles `project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays for zero-hang `Alt+A` import.
-- **Strict 3-Track Sound Hierarchy**:
-  - **Track A1**: Voiceover Narrative Spine (`lane="-1"`)
-  - **Track A2**: Ambient Foley & Live Reaction (`lane="-2"`, muted in pure VO mode or Foley/Banter aligned)
-  - **Track A3**: Background Music Bed (`lane="-3"`, ducked dynamically under speech)
+- **Primary: Native DaVinci Resolve Studio 21.2+ MCP (`ResolveMCP.exe`)**: Connects via Blackmagic's built-in `ResolveMCP.exe` to active DaVinci Resolve Studio, applies the `Laptop_IrisXe_FastVertical_60fps` edit preset (`720x1280 @ 60fps` + Smart Render Cache), exports final uploads at `1080x1920 @ 60fps` (`9:16`) or `1920x1080 @ 60fps` (`16:9`), and builds the timeline with Fairlight audio ducking.
+- **Offline Interchange Package (FCPXML 1.10)**: Only generated after explicit confirmation if Resolve Studio MCP is unavailable (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays).
+- **Canonical Multi-Track Sound Hierarchy (Track Map A)**:
+  - **Track A1**: `Scratch_Audio_Muted` (camera scratch audio muted)
+  - **Track A2**: `Background_Music` (ducked `-18 dB` under speech, `-4 dB` breathing room)
+  - **Track A3**: `SFX_Crunch` / Ambient Foley & kept live L-Cuts (`0 dB`)
+  - **Track A4**: `Master_Dialogue_VO` (solo) or `VO_Divya` (dual-layer, `-16.0 LUFS`)
+  - **Track A5**: `VO_Adarsha` (dual-layer, `-16.0 LUFS`)
+  - **Track A6**: `VO_Master_Ref` (muted dual-layer safety reference)
 
 ### 4. Persistent Directorial Feedback Learner
 - **Self-Improving Memory Engine**: Whenever the creator critiques an edit, requests adjustments, or rejects a beat:
@@ -215,7 +218,6 @@ HeroTake/
 │   ├── disha.md                # Couple travel & corporate workation DNA
 │   └── chopchop.md             # Single-pot culinary sensory DNA
 ├── integrations/
-│   ├── davinci_resolve/        # mcp_resolve_server.py & Lua automation scripts
 │   └── youtube/                # Sanitized metadata extraction utilities
 ├── examples/                   # channels.example.json
 └── docs/                       # Technical specs & setup guides

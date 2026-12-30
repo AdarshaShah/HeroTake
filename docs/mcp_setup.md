@@ -1,6 +1,6 @@
 # Model Context Protocol (MCP) Setup Guide
 
-HeroTake integrates with **DaVinci Resolve** using the standard Model Context Protocol (MCP).
+HeroTake integrates with **DaVinci Resolve Studio 21.2+** using Blackmagic Design's **native built-in `ResolveMCP.exe` server** (no custom Resolve MCP wrapper required).
 
 ---
 
@@ -12,22 +12,24 @@ Add the following to your `~/.gemini/config/mcp_config.json`:
 {
   "mcpServers": {
     "davinci-resolve": {
-      "command": "python",
-      "args": ["<PATH_TO_HEROTAKE>/integrations/davinci_resolve/mcp_resolve_server.py"]
+      "command": "C:\\Program Files\\Blackmagic Design\\DaVinci Resolve\\ResolveMCP.exe",
+      "args": []
     }
   }
 }
 ```
+
+Ensure **External scripting using** is set to **Local** in DaVinci Resolve Studio (*Preferences → System → General*).
 
 ---
 
 ## 2. Verification
 
 Run the HeroTake pre-flight doctor:
-```bash
-herotake doctor
+```powershell
+python -m herotake doctor
 ```
-When DaVinci Resolve is installed on your machine, it will display:
+When DaVinci Resolve Studio is installed on your machine, it will display:
 ```text
 [4/4] DaVinci Resolve:     ✅ Installed
 ```

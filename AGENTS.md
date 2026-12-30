@@ -17,19 +17,19 @@ HeroTake operates on a 4-phase hybrid directorial workflow:
      - Type 2: Environmental / Diegetic Dialogue $\to$ Foley texture on Track A2 (-15dB).
      - Type 3: Spontaneous Banter & Organic Reactions $\to$ Spotlight on Track A2 (0dB, L-Cut candidate; pause studio VO).
    - **Two-Stage Breakpoint 1 Protocol (Clips First, Script Second)**:
-     - **🛑 Breakpoint 1A (Clip Selection Dashboard FIRST)**: Compile `<PROJECT_DIR>/storyboard_dashboard.html` (only share this single episode-folder URL) in **Phase 1A: Clip Selection Mode** with embedded `<video>` players and scrubbing proxies (`src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, `full_preview_reel.mp4`). Only `updated_segments` from `notes.json` carry forward (**Updated Cut-List Source of Truth Law**).
-     - **🛑 Breakpoint 1B (Synchronized Script, Teleprompter & Overlay Selection Gate)**: Once clips are confirmed, synthesize `narrative_script.md` at **130–138 WPM** (`~2.25 words/sec`), update `storyboard_dashboard.html` to Teleprompter Mode, compile `<PROJECT_DIR>/voiceover_studio.html`, and **prompt the creator to select an Overlay Design** from the **Overlay Selector Matrix**. Always verify human VO (`voiceover.wav` / `vo.wav`) before Resolve assembly.
+     - **🛑 Breakpoint 1A (Clip Selection Dashboard FIRST)**: Compile `<PROJECT_DIR>/storyboard_dashboard.html` (share the full copy-pasteable Windows path; never duplicate in `.gemini/brain/`) in **Phase 1A: Clip Selection Mode** with embedded `<video>` players and scrubbing proxies (`src_*.mp4`, `cut_*.mp4`, `alt_*.mp4`, `full_preview_reel.mp4`). Only `updated_segments` from `notes.json` carry forward (**Updated Cut-List Source of Truth Law**).
+     - **🛑 Breakpoint 1B (Synchronized Script, Teleprompter & Overlay Selection Gate)**: Once clips are confirmed, synthesize `narrative_script.md` at **130–138 WPM** (`~2.25 words/sec`), update `storyboard_dashboard.html` to Teleprompter Mode, compile `<PROJECT_DIR>/voiceover_studio.html`, and **prompt the creator to select an Overlay Design** from the **Overlay Selector Matrix** (`11` presets). Always verify human VO (`voiceover.wav` / `vo.wav`) before Resolve assembly.
 
 2. **Stage 2: Post-Voiceover DaVinci Resolve Assembly**:
-   - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve**:
-     - **Primary: DaVinci Resolve Studio MCP (Live Session)**: Connect via live MCP stdio to active DaVinci Resolve Studio, creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, enforcing the selected Overlay preset (Editorial Tuck Overlap + Diffuse Halo Shadow), and constructing the timeline in-place.
-     - **Offline Interchange Fallback (STOP & Ask First)**: If Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML. **STOP and inform the creator**, and only generate the offline bundle (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, `overlays/`) after explicit confirmation.
-   - **Multi-Track Sound Hierarchy**:
+   - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve Studio 21.2+**:
+     - **Primary: Native DaVinci Resolve Studio MCP (`ResolveMCP.exe`)**: Connect via Blackmagic's native `ResolveMCP.exe` (`davinci-resolve` MCP) to active DaVinci Resolve Studio, creating the project, importing media bins, applying `Laptop_IrisXe_FastVertical_60fps` (`720×1280 @ 60fps` edit + Smart Render Cache; **`1080×1920 @ 60fps` final Deliver export**), enforcing the selected Overlay preset, and constructing the timeline in-place.
+     - **Offline Interchange Fallback (STOP & Ask First)**: If Resolve Studio MCP is not connected, **NEVER silently fall back** to manual FCPXML. **STOP and inform the creator**, and only generate the offline bundle (`project_timeline.fcpxml`, `project_markers.edl`, `.srt`, `overlays/`) after explicit confirmation.
+   - **Multi-Track Sound Hierarchy (Canonical Track Map A)**:
      - **Track A1**: `Scratch_Audio_Muted` (camera scratch audio muted)
-     - **Track A2**: `Background_Music` (ducked to `-21 dB` under speech)
-     - **Track A3**: `SFX_Crunch` / Ambient Foley
-     - **Track A4**: `Master_Dialogue_VO` (solo) or `VO_Divya` (dual-layer)
-     - **Track A5**: `VO_Adarsha` (dual-layer, individual trimmed clips)
+     - **Track A2**: `Background_Music` (ducked to `-18 dB` under speech, `-4 dB` breathing room, muted/dipped on L-Cuts)
+     - **Track A3**: `SFX_Crunch` / Ambient Foley & kept live L-Cuts (`0 dB`)
+     - **Track A4**: `Master_Dialogue_VO` (solo) or `VO_Divya` (dual-layer, `-16.0 LUFS`)
+     - **Track A5**: `VO_Adarsha` (dual-layer, individual trimmed clips, `-16.0 LUFS`)
      - **Track A6**: `VO_Master_Ref` (muted dual-layer safety reference)
 
 3. **Stage 3: Interactive Review & Persistent Feedback Learner**:

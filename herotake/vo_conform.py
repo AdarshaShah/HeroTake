@@ -10,6 +10,7 @@ storyboard cuts, and optionally exports individual Dual-VO speaker-tagged clips 
 import json
 import os
 import wave
+from pathlib import Path
 import numpy as np
 
 from .audio_processor import (
@@ -17,7 +18,7 @@ from .audio_processor import (
     extract_spoken_intervals_from_audio,
 )
 
-DEFAULT_RECORDINGS_DIR = r"C:\Users\91947\Documents\Sound Recordings"
+DEFAULT_RECORDINGS_DIR = str(Path.home() / "Documents" / "Sound Recordings")
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".flac")
 VO_CANDIDATE_NAMES = (
     "voiceover.wav", "voiceover.mp3", "voiceover.m4a",

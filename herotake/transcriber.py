@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+from .config import get_npx_cmd, get_hf_env
 
 SUPPORTED_IMPORT_EXTS = (".json", ".srt", ".vtt")
 PARAKEET_CACHE_DIR = os.path.join(
@@ -29,18 +30,6 @@ TRANSCRIPT_CANDIDATE_RELPATHS = (
 )
 
 
-def _get_npx_cmd():
-    if os.name == "nt":
-        return shutil.which("npx.cmd") or shutil.which("npx")
-    return shutil.which("npx")
-
-
-def _hf_env():
-    env = os.environ.copy()
-    env["HYPERFRAMES_NO_TELEMETRY"] = "1"
-    return env
-
-
 def _is_parakeet_cached():
     return os.path.isdir(PARAKEET_CACHE_DIR) and any(
         os.path.isfile(os.path.join(PARAKEET_CACHE_DIR, f))
@@ -50,7 +39,7 @@ def _is_parakeet_cached():
 
 def check_transcribe_readiness():
     """Fast readiness check for HyperFrames CLI and on-device Parakeet model."""
-    npx_cmd = _get_npx_cmd()
+    npx_cmd = get_npx_cmd()
     parakeet_installed = _is_parakeet_cached()
     whisper_bin = shutil.which("whisper-cli") or shutil.which("whisper-cpp") or shutil.which("whisper")
     return {
@@ -311,7 +300,7 @@ def transcribe_audio_word_level(
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=_hf_env(),
+            env=get_hf_env(),
             timeout=max(10, int(timeout_sec)),
         )
     except subprocess.TimeoutExpired:

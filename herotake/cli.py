@@ -689,7 +689,7 @@ def main():
             print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {ai_edits_dir}.")
             print("  3. Assemble into DaVinci Resolve:")
             print("     • Live Studio Session (Default): DaVinci Resolve Studio MCP auto-creates project and timeline")
-            print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
+            print("     • Offline FCPXML Package: Run 'python -m herotake generate_resolve' (only if Resolve MCP is unavailable)")
             print("=" * 76 + "\n")
             return
 
@@ -1076,7 +1076,7 @@ def main():
         print(f"  2. Record voiceover audio (voiceover.wav / vo.wav) in {project_dir}.")
         print("  3. Assemble into DaVinci Resolve:")
         print("     • Live Studio Session (Default): DaVinci Resolve Studio MCP auto-creates project and timeline")
-        print("     • Offline FCPXML Package: Run 'herotake generate_resolve' for Alt+A zero-hang import")
+        print("     • Offline FCPXML Package: Run 'python -m herotake generate_resolve' (only if Resolve MCP is unavailable)")
         try:
             from .motion_graphics import generate_channel_motion_pack
             from .preview_studio import generate_preview_studio_html
