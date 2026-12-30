@@ -58,7 +58,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
    - **Drift Deprecated (No More Drift)**:
      * Drift (and `.drift` project files) is completely retired and no longer used.
      * Never generate, reference, or expect `.drift` files in any project.
-     * The sole and definitive NLE destination is **DaVinci Resolve Studio** via the live DaVinci Resolve Python Scripting API (`davinci-resolve` MCP).
+     * The sole and definitive NLE destination is **DaVinci Resolve Studio 21.2+** via Blackmagic Design's **native built-in `ResolveMCP.exe`** (`davinci-resolve` MCP server — no custom Resolve MCP wrapper).
 
 3. **DaVinci Resolve Studio Post-Voiceover Assembly Architecture**:
    - **Work In-Place Mandate**:
@@ -66,7 +66,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * Never create duplicate working timelines (e.g. `_FusionTitles`) that force DaVinci Resolve to invalidate and rebuild the entire project render cache.
      * If a safety snapshot is needed, duplicate the prior state with a `_Backup` suffix, but keep the active master timeline as the primary working sequence.
    - Immediately after voiceover ingestion (`voiceover.wav` / `vo.wav` confirmed at Breakpoint 1), assemble directly into **DaVinci Resolve Studio**:
-     * **Primary Mode (Resolve Studio MCP)**: Connect via live MCP stdio to active DaVinci Resolve Studio, automatically creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline.
+     * **Primary Mode (Native Resolve Studio 21.2+ MCP)**: Connect via Blackmagic's native `ResolveMCP.exe` (`davinci-resolve` MCP: `run_script`, `describe_timeline`, `get_image`, `get_thumbnails`, `describe_grade`, `search_scripting_api`) to active DaVinci Resolve Studio, automatically creating the project, importing media bins, applying the `Laptop_IrisXe_FastVertical_60fps` preset, and constructing the timeline.
      * **Offline Interchange Fallback (STOP & Ask First)**: If DaVinci Resolve Studio MCP is not connected, **NEVER silently fall back** to `Alt+A` / manual FCPXML generation. **STOP and inform the creator**, and only generate the offline DaVinci Resolve Timeline Package (`project_timeline.fcpxml`, `project_markers.edl`, subtitle `.srt`, and alpha overlays) after explicit creator confirmation.
    - **Multi-Track Dialogue & Sound Hierarchy**:
      * **Solo Voiceover Projects**:
@@ -126,7 +126,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * **Optimized & Proxy Media**: `DNxHR SQ` (Resolution: `Half`), strictly avoiding ProRes HQ to protect SSD space and bus bandwidth.
      * **Render Cache**: `Smart` mode (`DNxHR SQ`), strictly enabled in DaVinci Resolve Studio with background caching after `3 seconds`.
      * **Background Auto-Caching**: `Composites` and `Fusion Effects` caching strictly enabled in user mode.
-   - **Preset Asset Persistence**: Backed up at [Laptop_IrisXe_FastVertical_60fps.xml](file:///C:/Users/91947/Videos/Laptop_IrisXe_FastVertical_60fps.xml) and loaded automatically via `resolve_generator.py` and the DaVinci Resolve Python Scripting API (`davinci-resolve` MCP) upon every conform.
+   - **Preset Asset Persistence**: Backed up at [Laptop_IrisXe_FastVertical_60fps.xml](file:///C:/Users/91947/Videos/Laptop_IrisXe_FastVertical_60fps.xml) and loaded automatically via `resolve_generator.py` and the native DaVinci Resolve Studio 21.2+ `ResolveMCP.exe` (`davinci-resolve` MCP) upon every conform.
 
 7. **Canonical File Placement, Synchronization & Git Tracking Law**:
    - **Canonical Local Repository**: The master source-controlled codebase resides at `C:\Users\91947\HeroTake` (remote: `https://github.com/AdarshaShah/HeroTake.git`, branch: `main`).

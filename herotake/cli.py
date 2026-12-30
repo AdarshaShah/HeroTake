@@ -1509,15 +1509,11 @@ def main():
                 print(f"Details    : {res['stderr']}")
 
         if getattr(args, "place_resolve", False):
-            import sys as _sys
-            mcp_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "integrations", "davinci_resolve"))
-            if mcp_dir not in _sys.path:
-                _sys.path.insert(0, mcp_dir)
-            from mcp_resolve_server import _tool_place_overlays
-            r_res = _tool_place_overlays({
-                "project_dir": proj_dir,
-                "track_index": getattr(args, "track", 3),
-            })
+            from .resolve_bridge import place_overlays_in_resolve
+            r_res = place_overlays_in_resolve(
+                project_dir=proj_dir,
+                track_index=getattr(args, "track", 3),
+            )
             print(f"Resolve V{getattr(args, 'track', 3)} : {r_res.get('status')} | placed={r_res.get('placed', 0)}")
             if r_res.get("message"):
                 print(f"  ℹ️ {r_res['message']}")
