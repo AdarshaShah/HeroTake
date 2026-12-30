@@ -86,10 +86,13 @@ When viewers recommend this channel to their friends, they say:
 ## 🎨 PART 4: PACKAGING & RETENTION PHYSICS (CTR & APV)
 
 ### 1. Thumbnail Architecture (CTR > 8%)
+- **Locked Vertical Standard (Option 1 — Real Couple + Episode-Only Hero Backdrop)**: See [thumbnail-design-spec.md](references/thumbnail-design-spec.md).
+  - **Aspect Ratio**: **`9:16` vertical** for vertical episodes/Shorts/Reels (`16:9` only for horizontal videos).
+  - **Auto-Generate Rule**: Whenever generating YouTube titles & descriptions, **automatically generate and save** the custom thumbnail (`Deliveries/EP[XX]_Thumbnail_9x16.jpg`) without waiting to be asked.
 - **The 3-Element Law**:
-  1. **Emotion**: Large, high-contrast expressive faces (Adarsha’s stressed/calculating planner expression vs Divya’s reaction).
-  2. **Context**: Dramatic background (swollen mountain river, dark clouds, illuminated pandal).
-  3. **Curiosity**: Max 3 to 4 bold words (never repeating title text).
+  1. **Emotion (Real Couple Photo)**: Actual photo/frame of Adarsha & Divya from **that episode** in the lower-middle foreground (never generic AI faces).
+  2. **Context (Episode-Only Backdrop)**: Dramatic hero scene(s) **strictly from the current episode** (never future-episode clips).
+  3. **Curiosity**: Top-center small context tag + max 3 to 4 bold yellow/white words (never repeating title text).
 - **Timestamp Safe Zone**: Bottom-right corner kept 100% free of text/faces.
 
 ### 2. Audio & Musical Identity
@@ -106,11 +109,11 @@ Every video produced for *Disha Mil Hi Gayi* (long-form vertical episodes, horiz
 ```
 [00:00 - 00:05.5] Act 1: Fast-Cut Sensory Teaser Hook (6-7 rapid 0.7-0.8s cuts of top hero moments)
        ↓
-[00:05.5 - 00:07.0] Act 2: Animated Title Stinger (Option 3 Minimalist Cinema Slate HUD on Track V2)
+[00:05.5 - 00:07.5] Act 2: Animated Title Stinger (Modern Intro 2: Luxury Editorial Cover on Track V2)
        ↓
-[00:07.0 - End-10s] Act 3: Chronological Story Narrative (0 duplicates, audio-verified spoken moments)
+[00:07.5 - End-10s] Act 3: Chronological Story Narrative (0 duplicates, audio-verified spoken moments)
        ↓
-[Final 8-10 Seconds] Act 4: Interactive YouTube Mobile End-Screen Outro (Option 4 Glass Card on Track V2)
+[Final 8-10 Seconds] Act 4: Interactive Outro (Outro 4: Cozy Travel Journal Scrapbook on Track V2)
 ```
 
 ### 1. Act 1: Fast-Cut Sensory Teaser Hook (0:00 – 0:05.5s)
@@ -118,13 +121,15 @@ Every video produced for *Disha Mil Hi Gayi* (long-form vertical episodes, horiz
 - **Selection**: The single most visually breathtaking, emotional, and sensory clips across the entire shoot (dramatic dress twirls, morning cloud sea inversions, steaming local food fork lifts, celebratory chai clinks).
 - **Audio**: Fast rhythmic percussion swell / acoustic riser; zero voiceover until the title drop.
 
-### 2. Act 2: Animated Title Stinger — Option 3 Minimalist Cinema Slate (0:05.5 – 0:07.0s)
-- **Visual Style**: Minimalist Film Slate / A24 Cinematic Style on **Track V2**.
+### 2. Act 2: Animated Title Stinger — Modern Intro 2: Luxury Editorial Cover (0:05.5 – 0:07.5s)
+- **Locked Channel Standard**: See [intro-outro-design-spec.md](references/intro-outro-design-spec.md) and [typography-and-overlay-guide.md](references/typography-and-overlay-guide.md) (for chapter HUD fonts, `- EDITORIAL / CLASSY / PLAYFUL -` pairings, color combos, and crisp `Blur 0` shadows).
+- **Visual Style**: **Condé Nast / Vogue Luxury Editorial Cover** on **Track V2** over live scenic B-roll (zero retro film borders or heavy dark boxes).
 - **Elements**:
-  - Top & bottom 16:9 letterbox matte bars leaving the center video live.
-  - Telemetry HUD: `SERIES // [REGION]`, `[DATE]`, `4K 60FPS HDR`, `LOCATION`, `ALTITUDE`, `SUBSCRIBE @dishaMilHiGayi`.
-  - Floating 3D white bold title: `DISHA MIL HI GAYI` + gold serif episode title + `A TRAVEL VLOG BY ADARSHA & DIVYA`.
-- **Duration**: 1.5 seconds, dissolving into the opening scene.
+  - Clean thin hairline frame (`2px` warm ivory inset around `9:16` edges, leaving `98%` of live footage unobstructed).
+  - Giant high-contrast editorial serif destination title (`[DESTINATION]`, e.g., `DARJEELING`) in warm ivory (`PlayfairDisplay-Bold` / `Larken`).
+  - Overlapping metallic champagne-gold calligraphy (`Disha Mil Hi Gayi` in `AlexBrush`) tucked cleanly beneath the destination serif baseline.
+  - Bottom-safe frosted translucent pill badge (`EP. [XX]  •  [ALTITUDE / REGION]`, tracked `Montserrat`).
+- **Duration**: `1.5s–2.0s` with soft atmospheric chime/whoosh (`-14dB`).
 
 ### 3. Act 3: Chronological Story Narrative
 - Strictly chronological, story-driven progression.
@@ -132,14 +137,13 @@ Every video produced for *Disha Mil Hi Gayi* (long-form vertical episodes, horiz
 - Strictly omit low-quality night footage with scattered light glare or washed-out backlights.
 - Audio-verified: Spoken banter, genuine laughter, and spontaneous couple reactions must take priority over silent poses.
 
-### 4. Act 4: Interactive YouTube Mobile End-Screen Outro (Final 8–10 Seconds)
-- **Card**: Frosted midnight glass container with gold border on **Track V2**, respecting YouTube mobile-safe margins (top 250px clear, right 120px clear).
-- **Signature Catchphrase**:
-  > *"Log kehte hain raste bhatakne se darna chahiye... lekin jab humsafar sahi ho, toh Disha mil hi jaati hai!"*  
-  > — **Adarsha & Divya**
-- **Interactive Targets**:
-  - Center circular **Subscribe** target (`@dishaMilHiGayi`).
-  - Rectangular **Next Episode** container (`UP NEXT: EPISODE [XX]`) with `WATCH PREVIEW ▶` CTA pill.
+### 4. Act 4: Interactive Outro — Outro 4: Cozy Travel Journal Scrapbook (Final 8–10 Seconds)
+- **Locked Channel Standard**: See [intro-outro-design-spec.md](references/intro-outro-design-spec.md).
+- **Card**: Warm textured **linen/cream travel-journal scrapbook card** on **Track V2**, respecting YouTube mobile-safe margins (top 250px clear, right 120px clear).
+- **Elements**:
+  - 2–3 **washi-taped Day/Episode polaroid snapshots** from the trip (e.g., train, food, stay).
+  - Handwritten-style ink title: `"To be continued in EP[XX]..."` + short teaser subtitle.
+  - Illustrated die-cut sticker CTA: `"SUBSCRIBE FOR DAY [X] ..."` (`@dishaMilHiGayi`) + Next Episode preview slot.
 
 ---
 
@@ -217,6 +221,7 @@ Whenever `/disha-youtube-strategist` is initiated on a shoot folder, **always ex
 
 - **Anchor Long-Form**: **1 High-Production Episode every 10–14 days** (12–15 minutes).
 - **Short-Form Discovery**: **2 Shorts / Reels per week** (30–45s) acting as high-hook trailers.
+- **Mandatory Series Playlists**: Every multi-episode trip or recurring series (e.g., `Darjeeling Travel Series`, `Durga Puja Pandal Hopping`) **must always be added to its dedicated public YouTube playlist** at upload time so audiences can easily discover and watch episodes in order.
 - **The "Zero-Sellout" Sponsorship Rule**:
   - Only accept brands personally used (automotive gear, genuine homestays, electronics, luggage).
   - Editorial freedom is non-negotiable: honest flaws must be mentioned even on sponsored stays.

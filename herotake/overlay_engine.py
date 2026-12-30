@@ -119,9 +119,70 @@ OVERLAY_SELECTOR_PRESETS = {
         "line_spacing": 0.80,
         "tuck_overlap_px": 16,
     },
+    "editorial_blue_gray": {
+        "name": "Editorial Blue Gray",
+        "line1_color": "#7FA8C9",
+        "line2_color": "#E5E7EB",
+        "halo_color": "#000000",
+        "halo_softness": 0.0,
+        "halo_glow": 0.0,
+        "shadow_softness": 0.0,
+        "shadow_opacity": 0.75,
+        "line_spacing": 0.85,
+        "tuck_overlap_px": 8,
+    },
+    "hook_lemon_gray": {
+        "name": "Hook Lemon Gray",
+        "line1_color": "#2D3138",
+        "line2_color": "#F9E547",
+        "halo_color": "#000000",
+        "halo_softness": 0.0,
+        "halo_glow": 0.0,
+        "shadow_softness": 0.0,
+        "shadow_opacity": 0.75,
+        "line_spacing": 0.85,
+        "tuck_overlap_px": 8,
+    },
+    "sunset_burnt_mustard": {
+        "name": "Sunset Burnt Mustard",
+        "line1_color": "#D95D39",
+        "line2_color": "#F0B429",
+        "halo_color": "#000000",
+        "halo_softness": 0.0,
+        "halo_glow": 0.0,
+        "shadow_softness": 0.0,
+        "shadow_opacity": 0.75,
+        "line_spacing": 0.85,
+        "tuck_overlap_px": 8,
+    },
 }
 
 FONT_COMBINATIONS = {
+    # Instagram Cinematic Reels Pairings (When-to-Use Moods):
+    "editorial_larken_montserrat": {
+        "name": "Editorial (Larken/Fraunces + Montserrat)",
+        "anchor": "Montserrat",
+        "script": "Larken",
+        "anchor_fallback": "montserrat",
+        "script_fallback": "fraunces",
+        "description": "Thoughtful editorial serif paired with tracked all-caps sans for chapters & mountain storytelling"
+    },
+    "classy_roundhand_avenir": {
+        "name": "Classy (Snell Roundhand/Alex Brush + Avenir/Jost)",
+        "anchor": "Avenir",
+        "script": "SnellRoundhand",
+        "anchor_fallback": "jost",
+        "script_fallback": "alexbrush",
+        "description": "Elevated romantic calligraphy + light geometric sans for anniversaries, stays & dining"
+    },
+    "playful_cooper_bricolage": {
+        "name": "Playful (Cooper Black/Shrikhand + Bricolage Grotesk)",
+        "anchor": "BricolageGrotesk",
+        "script": "CooperBlack",
+        "anchor_fallback": "bricolage",
+        "script_fallback": "shrikhand",
+        "description": "Chunky retro serif + quirky grotesk sans for fun banter, street food & lively hooks"
+    },
     # 1. Dreamer + Engagement (Modern Clean Display + Flowing Romantic Script)
     "dreamer_engagement": {
         "name": "Dreamer + Engagement",
@@ -410,6 +471,48 @@ def get_kinetic_font(size=70, font_family="modern"):
         candidates = [
             r"C:\Windows\Fonts\impact.ttf",
             r"C:\Windows\Fonts\ariblk.ttf"
+        ]
+    elif ff_lower in ("larken", "fraunces", "playfair", "editorial_serif"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Fraunces-Bold.ttf"),
+            os.path.join(FONTS_DIR, "PlayfairDisplay-Bold.ttf"),
+            r"C:\Windows\Fonts\georgiab.ttf",
+        ]
+    elif ff_lower in ("montserrat", "editorial_sans"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Montserrat-Bold.ttf"),
+            os.path.join(FONTS_DIR, "Montserrat-Regular.ttf"),
+            r"C:\Windows\Fonts\segoeuib.ttf",
+        ]
+    elif ff_lower in ("snellroundhand", "snell roundhand", "snell", "alexbrush", "greatvibes", "classy_script"):
+        candidates = [
+            os.path.join(FONTS_DIR, "AlexBrush-Regular.ttf"),
+            os.path.join(FONTS_DIR, "GreatVibes-Regular.ttf"),
+            r"C:\Windows\Fonts\segoesc.ttf",
+        ]
+    elif ff_lower in ("avenir", "jost", "classy_sans"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Jost-Light.ttf"),
+            os.path.join(FONTS_DIR, "Montserrat-Regular.ttf"),
+            r"C:\Windows\Fonts\segoeuil.ttf",
+        ]
+    elif ff_lower in ("cooperblack", "cooper black", "cooper", "shrikhand", "titanone", "playful_serif"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Shrikhand-Regular.ttf"),
+            os.path.join(FONTS_DIR, "TitanOne-Regular.ttf"),
+            r"C:\Windows\Fonts\ariblk.ttf",
+        ]
+    elif ff_lower in ("bricolagegrotesk", "bricolage grotesk", "bricolage", "playful_sans"):
+        candidates = [
+            os.path.join(FONTS_DIR, "BricolageGrotesk-Bold.ttf"),
+            os.path.join(FONTS_DIR, "BricolageGrotesk-Regular.ttf"),
+            r"C:\Windows\Fonts\seguisb.ttf",
+        ]
+    elif ff_lower in ("swell", "a song for jennifer", "jennifer", "caveat"):
+        candidates = [
+            os.path.join(FONTS_DIR, "Caveat-Variable.ttf"),
+            os.path.join(FONTS_DIR, "AlexBrush-Regular.ttf"),
+            os.path.join(FONTS_DIR, "KaushanScript-Regular.ttf"),
         ]
     else:  # modern / cinematic / default
         candidates = [

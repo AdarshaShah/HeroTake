@@ -351,7 +351,7 @@ def generate_social_publishing_package(script_data, output_dir, project_title=No
     total_dur = script_data.get('total_duration_sec', 26.5)
     fps = script_data.get('fps', 60.0)
     
-    loop_info = script_data.get("loop_design", {})
+    loop_info = script_data.get("loop_design") or {}
     loop_sentence = loop_info.get("combined_sentence", "")
     
     channel_key = (channel or "disha").lower()
@@ -5207,7 +5207,7 @@ def generate_voiceover_studio(data, output_dir, project_title=None, channel="dis
           const liveQuote = cue.live_transcript ? ` — On-Camera: "${{cue.live_transcript}}"` : '';
           const lbl = cue.mode === 'lcut_banter'
             ? `🎙️ ${{cue.code}} (${{cue.dur_sec}}s) — LIVE CAMERA COMMENTARY (Keep Live, Bridge Around It)${{liveQuote}}`
-            : (cue.mode === 'title_slate' ? `🎬 ${{cue.code}} (${{cue.dur_sec}}s) — OPTION 3 TITLE SLATE` : `🎵 ${{cue.code}} (${{cue.dur_sec}}s) — MUSIC ONLY`);
+            : (cue.mode === 'title_slate' ? `🎬 ${{cue.code}} (${{cue.dur_sec}}s) — LUXURY EDITORIAL TITLE SLATE` : `🎵 ${{cue.code}} (${{cue.dur_sec}}s) — MUSIC ONLY`);
           div.innerText = lbl;
           track.appendChild(div);
           return;
