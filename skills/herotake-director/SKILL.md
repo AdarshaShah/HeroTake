@@ -252,7 +252,7 @@ Whenever editing restaurant/cafe footage: identify exact venue, extract exact me
 
 ## 📁 Single-Folder Architecture & CLI Reference
 - `<PROJECT_DIR>/raw_clips/` (purge-ready original footage if isolated) or `<MEDIA_FOLDER>` + `<PROJECT_DIR>/` (`storyboard_dashboard.html`, `voiceover_studio.html`, `episode_brief.json`, `narrative_script.md`, `narrative_script.json`, `selected_segments.json`, `previews/`, `overlays/`, `audio/`, `project_timeline.fcpxml`, `project_markers.edl`, `Deliveries/`).
-- **CLI Commands**: `herotake doctor`, `herotake install`, `herotake inspect`, `herotake extract_keyframes`, `herotake analyze`, `herotake script`, `herotake vo_conform`, `herotake transcribe`, `herotake beat_sync`, `herotake normalize_audio`, `herotake dashboard`, `herotake conform`, `herotake diff`, `herotake publish`, `herotake audio`, `herotake motion` (`--render-pack --format mov --place-resolve`), `herotake preview`.
+- **CLI Commands**: `herotake doctor`, `herotake install`, `herotake inspect`, `herotake extract_keyframes`, `herotake analyze`, `herotake script`, `herotake vo_conform`, `herotake transcribe`, `herotake beat_sync`, `herotake normalize_audio`, `herotake style_ref`, `herotake dashboard`, `herotake conform`, `herotake diff`, `herotake publish`, `herotake audio`, `herotake motion` (`--render-pack --format mov --place-resolve`), `herotake preview`.
 
 ---
 

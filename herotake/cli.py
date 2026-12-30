@@ -260,6 +260,12 @@ def main():
     na_parser.add_argument("--true-peak", type=float, default=-1.5, help="Max true peak in dBTP (default: -1.5)")
     na_parser.add_argument("--speakers", action="store_true", help="Level all VO_*_cut_*.wav clips in <Project_Dir>/vo_editing/ (Divya/Adarsha)")
 
+    # 15e. style_ref (Reference Reel Style Analyzer via `hyperframes measure`)
+    sr_parser = subparsers.add_parser("style_ref", help="Analyze reference reel(s) in style_reference/ via hyperframes measure -> style_profile.json & .md")
+    sr_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    sr_parser.add_argument("--input", type=str, default=None, help="Explicit reference video file or folder")
+    sr_parser.add_argument("--events", action="store_true", help="Also run slower visual-change event mapping (`measure events --map`)")
+
     # 16. pickup (P2: Gemini Omni 1.2 Flash Generative Pickup & Transition Bridge)
     pickup_parser = subparsers.add_parser("pickup", help="Generate 720x1280 vertical pickup B-roll or keyframe transition via Gemini Omni 1.2 Flash")
     pickup_parser.add_argument("--dir", type=str, default=".", help="Project directory")
@@ -1425,6 +1431,35 @@ def main():
         print(f"LUFS               : {res.get('lufs_before')} -> {res.get('lufs_after')} (target {target_lufs}, Δ={res.get('gain_applied_lu', 0.0)} LU)")
         if res.get("true_peak_after_db") is not None:
             print(f"True Peak (after)  : {res.get('true_peak_after_db')} dBTP")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 15E: STYLE_REF (Reference Reel Style Analyzer via `hyperframes measure`)
+    elif args.command == "style_ref":
+        from .style_analyzer import analyze_style_reference_folder
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        res = analyze_style_reference_folder(
+            proj_dir,
+            explicit_input=getattr(args, "input", None),
+            include_events=getattr(args, "events", False),
+        )
+        print("\n" + "=" * 65)
+        print("🎨 HeroTake Reference Reel Style Analyzer (hyperframes measure)")
+        print("=" * 65)
+        if res.get("status") != "ok":
+            print(f"⚠️ {res.get('message')}")
+            print("=" * 65 + "\n")
+            return
+        agg = res["aggregate"]
+        print(f"Reels Analyzed     : {len(res['reels'])}")
+        print(f"Hook Duration      : {agg['hook_duration_sec']}s")
+        print(f"Avg / Median Shot  : {agg['avg_shot_sec']}s / {agg['median_shot_sec']}s ({agg['cuts_per_min']} cuts/min)")
+        print(f"Flash/Whip Accents : {agg['flash_or_whip_accents']}")
+        print(f"Look Fingerprint   : luma={agg['look']['luma']} contrast={agg['look']['contrast']} sat={agg['look']['saturation']} warmth={agg['look']['warmth']}")
+        print(f"Visual Mood        : {agg['mood']}")
+        print(f"Recommended Preset : {agg['recommended_preset']} — {agg['recommended_preset_reason']}")
+        print(f"Style JSON         : {res['json_path']}")
+        print(f"Style Bible MD     : {res['md_path']}")
         print("=" * 65 + "\n")
         return
 
