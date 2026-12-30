@@ -168,10 +168,13 @@ def align_vo_to_segments(
     sample_rate=22050,
     vo_editing_dir=None,
     apply_cut_durations=False,
+    word_timestamps=None,
 ):
     """
-    Maps conformed VO clauses proportionally (by spoken word count) to confirmed storyboard
-    segments. Exports per-cut/per-speaker WAV clips into vo_editing/ when vo_editing_dir is given.
+    Maps conformed VO audio to confirmed storyboard segments.
+    Uses exact STT word timestamps (via `transcriber.map_words_to_segments`) when
+    available; otherwise falls back to proportional spoken word-count slicing.
+    Exports per-cut/per-speaker WAV clips into vo_editing/ when vo_editing_dir is given.
     """
     if not segments:
         return [], []
@@ -180,6 +183,11 @@ def align_vo_to_segments(
     vo_segments = [s for s in segments if (s.get("voiceover_line") or s.get("suggested_voiceover") or "").strip()]
     if not vo_segments:
         vo_segments = list(segments)
+
+    stt_spans = None
+    if word_timestamps:
+        from .transcriber import map_words_to_segments
+        stt_spans = map_words_to_segments(word_timestamps, segments)
 
     word_counts = []
     for s in vo_segments:
@@ -196,8 +204,23 @@ def align_vo_to_segments(
         vo_text = (seg.get("voiceover_line") or seg.get("suggested_voiceover") or "").strip()
         speaker = str(seg.get("speaker") or seg.get("vo_speaker") or "Solo").strip()
         seg_dur = float(seg.get("duration_sec", 2.0))
+        match_mode = "proportional_word_count"
+        matched_word_count = 0
 
-        if seg in vo_segments:
+        if stt_spans is not None and idx < len(stt_spans):
+            sp = stt_spans[idx]
+            match_mode = sp["match_mode"]
+            matched_word_count = sp["matched_word_count"]
+            if matched_word_count > 0:
+                vo_st = round(max(0.0, sp["vo_start_sec"] - 0.02), 3)
+                vo_et = round(min(total_vo_dur, sp["vo_end_sec"] + 0.04), 3)
+                alloc_vo_dur = round(max(0.0, vo_et - vo_st), 3)
+                vo_cursor = vo_et
+            else:
+                alloc_vo_dur = 0.0
+                vo_st = round(vo_cursor, 3)
+                vo_et = vo_st
+        elif seg in vo_segments:
             wc = max(1, len(vo_text.split())) if vo_text else 3
             alloc_vo_dur = round((wc / float(total_words)) * total_vo_dur, 3)
             vo_st = round(vo_cursor, 3)
@@ -232,6 +255,7 @@ def align_vo_to_segments(
         seg["vo_clip_start_sec"] = vo_st
         seg["vo_clip_end_sec"] = vo_et
         seg["vo_clip_duration_sec"] = round(vo_et - vo_st, 3)
+        seg["vo_alignment_mode"] = match_mode
         if clip_file:
             seg["vo_clip_path"] = clip_file
 
@@ -239,6 +263,8 @@ def align_vo_to_segments(
             "sequence": seq,
             "speaker": speaker,
             "word_count": len(vo_text.split()) if vo_text else 0,
+            "matched_word_count": matched_word_count,
+            "match_mode": match_mode,
             "vo_start_sec": vo_st,
             "vo_end_sec": vo_et,
             "vo_duration_sec": round(vo_et - vo_st, 3),
@@ -249,10 +275,20 @@ def align_vo_to_segments(
     return segments, alignments
 
 
-def conform_voiceover_to_project(project_dir, vo_path=None, apply_cuts=False):
+def conform_voiceover_to_project(
+    project_dir,
+    vo_path=None,
+    apply_cuts=False,
+    run_transcribe=False,
+    engine="auto",
+    language=None,
+    model="small.en",
+    transcript_path=None,
+):
     """
     Full P1 VO Conform pipeline for a HeroTake project folder.
-    Outputs vo_editing/vo_conformed.wav, per-cut speaker WAVs, and vo_conform_report.json.
+    Outputs vo_editing/vo_conformed.wav, per-cut speaker WAVs, optional STT
+    vo_editing/transcript_words.json, and vo_conform_report.json.
     """
     project_dir = os.path.abspath(project_dir)
     vo_editing_dir = os.path.join(project_dir, "vo_editing")
@@ -267,6 +303,63 @@ def conform_voiceover_to_project(project_dir, vo_path=None, apply_cuts=False):
         resolved_vo, conformed_wav
     )
 
+    from .transcriber import (
+        check_transcribe_readiness,
+        load_transcript_words,
+        transcribe_audio_word_level,
+    )
+
+    word_timestamps = []
+    resolved_transcript = None
+    transcribe_status = "skipped"
+    transcribe_engine = None
+    transcribe_note = None
+
+    if transcript_path:
+        if os.path.splitext(transcript_path)[1].lower() == ".json":
+            word_timestamps, resolved_transcript = load_transcript_words(project_dir, explicit_path=transcript_path)
+            if word_timestamps:
+                transcribe_status = "imported"
+                transcribe_engine = "imported_json"
+        else:
+            tr_res = transcribe_audio_word_level(transcript_path, output_dir=vo_editing_dir, language=language, optional=True)
+            if tr_res.get("status") == "ok":
+                word_timestamps = tr_res["words"]
+                resolved_transcript = tr_res["transcript_path"]
+                transcribe_status = "imported"
+                transcribe_engine = tr_res.get("engine")
+            else:
+                transcribe_status = tr_res.get("status", "unavailable")
+                transcribe_note = tr_res.get("message")
+    else:
+        readiness = check_transcribe_readiness()
+        should_run_stt = run_transcribe or (out_wav and readiness["parakeet_installed"] and not language)
+        if should_run_stt and out_wav:
+            tr_res = transcribe_audio_word_level(
+                out_wav,
+                output_dir=vo_editing_dir,
+                engine=engine,
+                language=language,
+                model=model,
+                optional=True,
+            )
+            if tr_res.get("status") == "ok":
+                word_timestamps = tr_res["words"]
+                resolved_transcript = tr_res["transcript_path"]
+                transcribe_status = "transcribed"
+                transcribe_engine = tr_res.get("engine")
+                transcribe_note = tr_res.get("routing_note")
+            else:
+                transcribe_status = tr_res.get("status", "unavailable")
+                transcribe_note = tr_res.get("message")
+        if not word_timestamps:
+            existing_words, existing_path = load_transcript_words(project_dir)
+            if existing_words:
+                word_timestamps = existing_words
+                resolved_transcript = existing_path
+                transcribe_status = "reused_cached"
+                transcribe_engine = "cached_transcript"
+
     # Load confirmed segments/script if available
     segments = []
     target_json_path = None
@@ -277,6 +370,7 @@ def conform_voiceover_to_project(project_dir, vo_path=None, apply_cuts=False):
             break
 
     alignments = []
+    alignment_mode = "stt_word_timestamps" if word_timestamps else "proportional_word_count"
     if target_json_path:
         with open(target_json_path, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -287,6 +381,7 @@ def conform_voiceover_to_project(project_dir, vo_path=None, apply_cuts=False):
             conformed_audio,
             vo_editing_dir=vo_editing_dir,
             apply_cut_durations=apply_cuts,
+            word_timestamps=word_timestamps or None,
         )
         if apply_cuts:
             data["segments"] = segments
@@ -304,6 +399,12 @@ def conform_voiceover_to_project(project_dir, vo_path=None, apply_cuts=False):
         "dead_air_removed_sec": round(max(0.0, raw_dur - trimmed_dur), 3),
         "clauses_detected": len(intervals),
         "cuts_aligned": len(alignments),
+        "alignment_mode": alignment_mode,
+        "transcribe_status": transcribe_status,
+        "transcribe_engine": transcribe_engine,
+        "transcribe_note": transcribe_note,
+        "transcript_path": resolved_transcript,
+        "word_count": len(word_timestamps),
         "apply_cuts": apply_cuts,
         "alignments": alignments,
     }

@@ -108,6 +108,8 @@ def render_instant_preview(
     ass_path = os.path.join(deliveries_dir, "instant_captions.ass")
     if include_captions:
         cfg = _load_timeline_cfg(media["project_dir"])
+        from .transcriber import load_transcript_words
+        stt_words, _ = load_transcript_words(media["project_dir"])
         generate_kinetic_ass_captions(
             cfg,
             ass_path,
@@ -115,6 +117,7 @@ def render_instant_preview(
             overlay_preset=preset_key,
             width=720,
             height=1280,
+            word_timestamps=stt_words or None,
         )
 
     cmd = [ffmpeg_bin, "-y", "-i", media["video"]]

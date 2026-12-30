@@ -218,6 +218,24 @@ def main():
     vo_parser.add_argument("--output", type=str, default=None, help="Optional project output directory")
     vo_parser.add_argument("--vo", type=str, default=None, help="Explicit voiceover audio file (.wav/.mp3/.m4a)")
     vo_parser.add_argument("--apply", action="store_true", help="Apply aligned VO durations to selected_segments.json / narrative_script.json")
+    vo_parser.add_argument("--transcribe", action="store_true", help="Run HyperFrames Parakeet/Whisper word-level transcription on conformed VO")
+    vo_parser.add_argument("--engine", type=str, default="auto", choices=["auto", "parakeet", "whisper", "heygen"], help="ASR engine for transcription")
+    vo_parser.add_argument("--language", type=str, default=None, help="Language code (e.g. en, hi; 'hi'/'hinglish' routes to multilingual Whisper)")
+    vo_parser.add_argument("--model", type=str, default="small.en", help="Whisper model fallback (default: small.en; auto-switches to 'small' for hi)")
+    vo_parser.add_argument("--transcript", type=str, default=None, help="Import existing word-level transcript (.json/.srt/.vtt) instead of running ASR")
+
+    # 15b. transcribe (Word-level STT via HyperFrames Parakeet / Whisper -> kinetic ASS & SRT)
+    tr_parser = subparsers.add_parser("transcribe", help="Transcribe audio/VO or import .srt/.vtt/.json to word-level timestamps & kinetic captions")
+    tr_parser.add_argument("--dir", type=str, default=".", help="Project directory")
+    tr_parser.add_argument("--output", type=str, default=None, help="Optional project output directory")
+    tr_parser.add_argument("--input", type=str, default=None, help="Audio/video or .json/.srt/.vtt file (defaults to vo_conformed.wav or latest VO)")
+    tr_parser.add_argument("--engine", type=str, default="auto", choices=["auto", "parakeet", "whisper", "heygen"], help="ASR engine (default: auto)")
+    tr_parser.add_argument("--language", type=str, default=None, help="Language code (e.g. en, hi; 'hi'/'hinglish' routes to multilingual Whisper)")
+    tr_parser.add_argument("--model", type=str, default="small.en", help="Whisper model (default: small.en)")
+    tr_parser.add_argument("--preset", type=str, default="everyday_gold", help="Overlay preset for regenerated kinetic .ass captions")
+    tr_parser.add_argument("--to-srt", action="store_true", help="Also export Deliveries/transcript_words.srt sidecar")
+    tr_parser.add_argument("--no-captions", action="store_true", help="Skip generating Deliveries/kinetic_captions.ass")
+    tr_parser.add_argument("--runtime-install", action="store_true", help="Allow HyperFrames to install Whisper runtime if missing")
 
     # 16. pickup (P2: Gemini Omni 1.2 Flash Generative Pickup & Transition Bridge)
     pickup_parser = subparsers.add_parser("pickup", help="Generate 720x1280 vertical pickup B-roll or keyframe transition via Gemini Omni 1.2 Flash")
@@ -1155,6 +1173,11 @@ def main():
             proj_dir,
             vo_path=getattr(args, "vo", None),
             apply_cuts=getattr(args, "apply", False),
+            run_transcribe=getattr(args, "transcribe", False),
+            engine=getattr(args, "engine", "auto"),
+            language=getattr(args, "language", None),
+            model=getattr(args, "model", "small.en"),
+            transcript_path=getattr(args, "transcript", None),
         )
         print("\n" + "=" * 65)
         print("🎙️ HeroTake P1 Voiceover Conform & Breath Trimmer")
@@ -1167,7 +1190,88 @@ def main():
         print(f"Conformed WAV      : {res['conformed_wav']}")
         print(f"Raw -> Trimmed     : {res['raw_duration_sec']}s -> {res['trimmed_duration_sec']}s (Removed {res['dead_air_removed_sec']}s dead air)")
         print(f"Clauses / Cuts     : {res['clauses_detected']} clauses | {res['cuts_aligned']} cuts aligned")
+        print(f"Alignment Mode     : {res.get('alignment_mode', 'proportional_word_count')} ({res.get('word_count', 0)} timed words)")
+        if res.get("transcript_path"):
+            print(f"Transcript JSON    : {res['transcript_path']} ({res.get('transcribe_status')}: {res.get('transcribe_engine')})")
+        if res.get("transcribe_note"):
+            print(f"STT Note           : {res['transcribe_note']}")
         print(f"Conform Report     : {res['report_path']}")
+        print("=" * 65 + "\n")
+        return
+
+    # ACTION 15B: TRANSCRIBE (Word-Level STT via HyperFrames Parakeet / Whisper)
+    elif args.command == "transcribe":
+        from .transcriber import check_transcribe_readiness, transcribe_audio_word_level
+        from .vo_conform import discover_latest_vo_recording
+        from .kinetic_captions import generate_kinetic_ass_captions, generate_srt_from_words
+
+        proj_dir = ai_edits_dir or target_dir or os.getcwd()
+        vo_editing_dir = os.path.join(proj_dir, "vo_editing")
+        os.makedirs(vo_editing_dir, exist_ok=True)
+        in_path = getattr(args, "input", None)
+        if not in_path:
+            conformed = os.path.join(vo_editing_dir, "vo_conformed.wav")
+            if os.path.isfile(conformed):
+                in_path = conformed
+            else:
+                in_path, _ = discover_latest_vo_recording(proj_dir)
+
+        readiness = check_transcribe_readiness()
+        print("\n" + "=" * 65)
+        print("📝 HeroTake Word-Level Transcription (HyperFrames Parakeet/Whisper)")
+        print("=" * 65)
+        if not in_path:
+            print("⚠️ No input audio/transcript found. Pass --input <file> or record VO first.")
+            print(f"   Parakeet installed: {readiness['parakeet_installed']} | Install: {readiness['install_parakeet_cmd']}")
+            print("=" * 65 + "\n")
+            return
+
+        deliveries_dir = os.path.join(proj_dir, "Deliveries")
+        srt_out = os.path.join(deliveries_dir, "transcript_words.srt") if getattr(args, "to_srt", False) else None
+        res = transcribe_audio_word_level(
+            in_path,
+            output_dir=vo_editing_dir,
+            engine=getattr(args, "engine", "auto"),
+            language=getattr(args, "language", None),
+            model=getattr(args, "model", "small.en"),
+            to_srt_path=srt_out,
+            allow_runtime_install=getattr(args, "runtime_install", False),
+            optional=True,
+        )
+        if res.get("status") != "ok":
+            print(f"⚠️ Status   : {res.get('status')} — {res.get('message')}")
+            if not readiness["parakeet_installed"]:
+                print(f"💡 Install on-device Parakeet: {readiness['install_parakeet_cmd']}")
+            print("=" * 65 + "\n")
+            return
+
+        print(f"Input              : {in_path}")
+        print(f"Engine / Language  : {res.get('engine')} | lang={res.get('language') or 'auto'}")
+        print(f"Timed Words        : {res.get('word_count')}")
+        print(f"Transcript JSON    : {res.get('transcript_path')}")
+        if res.get("routing_note"):
+            print(f"Routing Note       : {res['routing_note']}")
+
+        if getattr(args, "to_srt", False) and not res.get("srt_path"):
+            os.makedirs(deliveries_dir, exist_ok=True)
+            fallback_srt = generate_srt_from_words(res["words"], srt_out)
+            print(f"SRT Sidecar        : {fallback_srt}")
+        elif res.get("srt_path"):
+            print(f"SRT Sidecar        : {res['srt_path']}")
+
+        if not getattr(args, "no_captions", False):
+            os.makedirs(deliveries_dir, exist_ok=True)
+            ass_out = os.path.join(deliveries_dir, "kinetic_captions.ass")
+            generate_kinetic_ass_captions(
+                {},
+                ass_out,
+                fps=60.0,
+                overlay_preset=getattr(args, "preset", "everyday_gold"),
+                width=720,
+                height=1280,
+                word_timestamps=res["words"],
+            )
+            print(f"Kinetic ASS        : {ass_out}")
         print("=" * 65 + "\n")
         return
 

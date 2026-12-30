@@ -1077,6 +1077,8 @@ def build_resolve_package(
         generate_srt_subtitles(timelines[0], deliveries_srt_path, fps=target_fps)
         try:
             from .kinetic_captions import generate_kinetic_ass_captions
+            from .transcriber import load_transcript_words
+            stt_words, stt_path = load_transcript_words(output_dir)
             deliveries_ass_path = os.path.join(deliveries_dir, f"{tl_name}_kinetic.ass")
             generate_kinetic_ass_captions(
                 timelines[0],
@@ -1085,7 +1087,10 @@ def build_resolve_package(
                 overlay_preset=kwargs.get("overlay_preset", "everyday_gold"),
                 width=tl_width,
                 height=tl_height,
+                word_timestamps=stt_words or None,
             )
+            if stt_words:
+                print(f"[INFO] Kinetic ASS captions synced to STT word timestamps ({len(stt_words)} words from {os.path.basename(stt_path)}).")
         except Exception as ass_err:
             print(f"[WARN] Kinetic ASS caption generation skipped: {ass_err}")
 
