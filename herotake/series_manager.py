@@ -436,7 +436,7 @@ def get_series_status(series_dir: str | Path) -> Dict[str, Any]:
         if raw_dir.exists() else []
     )
     kf_dir = root / "temp_keyframes"
-    kf_pages = len(list(kf_dir.glob("*.jpg"))) + len(list(kf_dir.glob("*.png"))) if kf_dir.exists() else 0
+    kf_pages = len(list(kf_dir.rglob("*.jpg"))) + len(list(kf_dir.rglob("*.png"))) if kf_dir.exists() else 0
     plan = _read_json(root / "series_plan.json", {})
     catalog = _read_json(root / "master_clip_catalog.json", {})
     return {
