@@ -56,8 +56,17 @@ def organize_raw_clips_dir(project_dir):
     """
     Ensures raw camera clips (.mp4/.mov) at the root of <Project_Dir>/ are moved
     into <Project_Dir>/raw_clips/ so the project root stays clean for AI assets.
+    Series-aware: if called inside episodes/<EP> or point_videos/<slug>, returns
+    the shared series root raw_clips/ without creating a duplicate subfolder.
     """
     project_dir = os.path.abspath(project_dir)
+    try:
+        from .series_manager import resolve_series_context
+        ctx = resolve_series_context(project_dir)
+        if ctx["is_series_child"]:
+            return ctx["raw_clips_dir"]
+    except Exception:
+        pass
     raw_dir = os.path.join(project_dir, "raw_clips")
     os.makedirs(raw_dir, exist_ok=True)
     for fname in os.listdir(project_dir):

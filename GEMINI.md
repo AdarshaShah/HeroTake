@@ -55,6 +55,18 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
            - Overlays & motion graphics (`overlays/`, transparent PNGs, ProRes MOVs, Fusion presets)
            - Deliverables (`Deliveries/`)
          - All non-raw media imported into DaVinci Resolve MUST point directly to `<Project_Dir>/` so `raw_clips/` can be purged safely without causing "Media Offline" errors.
+   - **Dual Project Architecture: Standalone vs. Series (Mandatory for All Future Videos)**:
+     * **Standalone Project** (single recipes, cafés, one-off reels): Keep the flat layout above (`<Project_Dir>/raw_clips/` + all AI outputs directly in `<Project_Dir>/`).
+     * **Series Project** (multi-day trips, multi-episode arcs): Use **ONE shared root pool** so raw footage and frame extractions are never duplicated:
+       - `project_type.json`, `series_plan.json`, `master_clip_catalog.json`, `series_overview.html`
+       - `raw_clips/` (**ONE purge-ready pool** of all raw trip footage — zero AI ingress)
+       - `temp_keyframes/` + `keyframe_manifest.json` (extracted **ONCE** across all clips @ 4 FPS Ultra 96-cell)
+       - `Photos/` (optional stills; never scanned as video) and `_legacy_catalog/` (archived prior docs/CSVs)
+       - `episodes/EPXX_<slug>/` — Full episodes (e.g. `16:9` Disha), referencing `../../raw_clips/` & `../../temp_keyframes/`
+       - `point_videos/<category>_<slug>/` — Dedicated `9:16` Shorts/Reels built from tagged clips to carry traffic to full episodes
+     * **Default Point-Video Channel Routing Rule**:
+       - **Food / Restaurant / Café / Bakery** (`restaurant`, `cafe`, `food`, `bakery`, `street_food`) $\to$ **Chop Chop Ready (`@chopchopready`)**, preset `chili_bistro`, `funnel_mode: cross_channel_collab` (description + pinned comment + credit linking back to the matching Disha full episode).
+       - **Stay / Viewpoint / Attraction / Transit / Experience** (`stay`, `homestay`, `viewpoint`, `attraction`, `transit`) $\to$ **Disha Mil Hi Gayi (`@dishaMilHiGayi`)**, preset `everyday_gold`, `funnel_mode: native_related_video` (YouTube Shorts native Related Video pill pointing to the same-channel full episode).
    - **Drift Deprecated (No More Drift)**:
      * Drift (and `.drift` project files) is completely retired and no longer used.
      * Never generate, reference, or expect `.drift` files in any project.
@@ -163,6 +175,7 @@ Whenever the user asks to edit videos, create a short/reel, or assemble footage 
      * `herotake diff --dir "<DIR>"` : Audit live timeline edits against directorial plan (`< 2 ms`).
      * `herotake publish --channel <name>` : Generate fresh `youtube_social_package.md` and execute Phase 4 dual publishing gate.
      * `herotake audio` (or `vault` / `bgm`) : Browse, search, and manage the 7-Pillar Background Music Vault.
+     * `herotake series <init|status|spawn_episode|spawn_point|overview> --dir "<SERIES_DIR>"` : Initialize/manage Series projects (shared `raw_clips/` + one-time `temp_keyframes/` + `episodes/` + `point_videos/` with auto channel routing).
    - **CLI Invocation Note**: Run via `python -m herotake <command>` (if bare `herotake` is not on `PATH`).
    - **Engineering Rules**:
      * Use Python 3.10+ standard libraries and NumPy vectorization for performance.

@@ -88,8 +88,9 @@ def discover_video_files(directory):
     Returns list of absolute file paths sorted deterministically.
     """
     ignore_dirs = {
-        '_organized', '_organized_by_date_and_camera', 'temp_', 'temp_keyframes',
-        'deliveries', 'overlays', 'previews', 'vo_editing', '.tmp_'
+        '_organized', '_organized_by_date_and_camera', '_legacy_catalog',
+        'temp_', 'temp_keyframes', 'deliveries', 'overlays', 'previews',
+        'vo_editing', '.tmp_', 'episodes', 'point_videos', 'photos'
     }
     video_files = []
     for root, dirs, files in os.walk(directory):
@@ -140,6 +141,8 @@ def main():
     analyze_parser.add_argument("--min_aesthetic_score", type=float, default=75.0, help="Minimum aesthetic score threshold")
     analyze_parser.add_argument("--gemini", action="store_true", help="Enable Gemini Multimodal Vision API")
     analyze_parser.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
+    analyze_parser.add_argument("--manifest", type=str, default=None, help="Shared keyframe_manifest.json path (for Series episodes/point videos)")
+    analyze_parser.add_argument("--filter-tag", type=str, default=None, help="Comma-separated point/episode tags to filter from master_clip_catalog.json")
     
         # script (Phase 1B: Synchronize Voiceover Script to Confirmed Clips)
     script_parser = subparsers.add_parser("script", help="Synthesize synchronized cinematic voiceover script on confirmed clips")
@@ -308,6 +311,22 @@ def main():
     preview_parser.add_argument("--render", action="store_true", help="Headless instant render to Deliveries/instant_preview_render.mp4 without starting server")
     preview_parser.add_argument("--no-open", action="store_true", help="Do not auto-open browser when starting preview server")
     preview_parser.add_argument("--port", type=int, default=0, help="HTTP port for preview studio (0 = auto)")
+
+    # 19. series (Series & Point-Video Architecture Manager)
+    series_parser = subparsers.add_parser("series", help="Manage Series projects (shared raw_clips + one-time keyframes + episodes + point_videos)")
+    series_parser.add_argument("series_action", choices=["init", "status", "spawn_episode", "spawn_point", "overview"], help="Series action")
+    series_parser.add_argument("--dir", type=str, default=".", help="Series root directory")
+    series_parser.add_argument("--channel", type=str, choices=["disha", "chopchop"], default="disha", help="Primary series channel")
+    series_parser.add_argument("--title", type=str, default=None, help="Display title for series/episode/point video")
+    series_parser.add_argument("--id", type=str, default=None, help="Episode ID or point video ID (e.g. EP01_Darjeeling or restaurant_kunga_momos)")
+    series_parser.add_argument("--category", type=str, default="stay", help="Point video category (stay, restaurant, cafe, food, viewpoint, transit, attraction)")
+    series_parser.add_argument("--aspect", type=str, choices=["9:16", "16:9"], default=None, help="Target aspect ratio")
+    series_parser.add_argument("--target-sec", type=int, default=None, help="Target duration in seconds")
+    series_parser.add_argument("--target-channel", type=str, choices=["disha", "chopchop"], default=None, help="Override target channel for point video")
+    series_parser.add_argument("--funnel-episode", type=str, default=None, help="Target episode ID for point video funnel link")
+    series_parser.add_argument("--cta", type=str, default="", help="Closing CTA hook line for point video")
+    series_parser.add_argument("--tags", type=str, default=None, help="Comma-separated filter tags from master_clip_catalog.json")
+    series_parser.add_argument("--no-move-raw", action="store_true", help="Do not move root .mp4/.mov files into raw_clips/ on init")
     
     args = parser.parse_args()
     if not args.command:
@@ -316,6 +335,15 @@ def main():
         
     target_dir = os.path.abspath(args.dir) if getattr(args, "dir", None) else None
     ai_edits_dir = get_output_dir(target_dir, getattr(args, "output", None)) if target_dir else None
+
+    # Auto-detect HeroTake Series context (shared raw_clips / keyframes / manifest)
+    series_ctx = {"is_series": False, "is_series_child": False}
+    if target_dir and args.command != "series":
+        try:
+            from .series_manager import resolve_series_context
+            series_ctx = resolve_series_context(target_dir)
+        except Exception:
+            pass
 
     # ACTION 1: INSPECT (Stage 0 Technical Triage)
     if args.command == "inspect":
@@ -383,20 +411,47 @@ def main():
             if not hasattr(args, 'min_aesthetic_score') or args.min_aesthetic_score is None: args.min_aesthetic_score = 75.0
             if not hasattr(args, 'workers') or args.workers is None: args.workers = 4
 
-        if ai_edits_dir and os.path.abspath(target_dir) == os.path.abspath(ai_edits_dir):
-            organize_raw_clips_dir(ai_edits_dir)
-        all_files = discover_video_files(target_dir)
+        if series_ctx.get("is_series_child"):
+            raw_scan_dir = series_ctx["raw_clips_dir"]
+            print(f"[SERIES] Reading shared raw pool: {raw_scan_dir}")
+        else:
+            if ai_edits_dir and os.path.abspath(target_dir) == os.path.abspath(ai_edits_dir):
+                organize_raw_clips_dir(ai_edits_dir)
+            raw_scan_dir = target_dir
+        all_files = discover_video_files(raw_scan_dir)
         all_files.sort(key=lambda f: os.path.getsize(f) if os.path.exists(f) else 0, reverse=True)
+
+        # Apply optional series clip pool / tag filter
+        filter_names = None
+        if getattr(args, "filter_tag", None) and series_ctx.get("is_series"):
+            from .series_manager import filter_clips_by_tags
+            tags_list = [t.strip() for t in args.filter_tag.split(",") if t.strip()]
+            filter_names = set(filter_clips_by_tags(series_ctx["series_root"], tags_list))
+            print(f"[SERIES] Filtered by tags {tags_list}: {len(filter_names)} clips matched.")
+        elif series_ctx.get("is_series_child") and (series_ctx.get("meta") or {}).get("clips"):
+            filter_names = set(series_ctx["meta"]["clips"])
+            print(f"[SERIES] Scoped {series_ctx['item_type']} '{series_ctx['item_id']}' to {len(filter_names)} assigned clips.")
+        if filter_names is not None:
+            all_files = [f for f in all_files if os.path.basename(f) in filter_names]
+
         file_map = {os.path.basename(f): f for f in all_files}
         
         if not all_files:
-            print(f"[ERROR] No MP4/MOV video files found in {target_dir}")
+            print(f"[ERROR] No MP4/MOV video files found in {raw_scan_dir}")
             return
             
         filtered_files = all_files
         color_profiles = {}
         selected_segments = []
         accumulated_dur = 0.0
+
+        # Resolve keyframe manifest (explicit --manifest > series shared > local episode)
+        shared_manifest_path = getattr(args, "manifest", None)
+        if not shared_manifest_path:
+            if series_ctx.get("is_series_child") and os.path.exists(series_ctx["manifest_path"]):
+                shared_manifest_path = series_ctx["manifest_path"]
+            else:
+                shared_manifest_path = os.path.join(ai_edits_dir, "keyframe_manifest.json")
 
         # Check if Antigravity Directorial Plan exists
         plan_path = os.path.join(ai_edits_dir, "directorial_plan.json")
@@ -411,12 +466,12 @@ def main():
             for s_i, s in enumerate(selected_segments, 1):
                 s["sequence"] = s_i
                 if "clip_path" not in s or not os.path.exists(s["clip_path"]):
-                    s["clip_path"] = file_map.get(s.get("filename", ""), os.path.join(target_dir, s.get("filename", "")))
+                    s["clip_path"] = file_map.get(s.get("filename", ""), os.path.join(raw_scan_dir, s.get("filename", "")))
             accumulated_dur = sum(s.get("duration_sec", 0.0) for s in selected_segments)
             print(f"[DIRECTOR] Successfully applied {len(selected_segments)} AI Video Director cuts ({accumulated_dur:.1f}s)")
             
             print(f"[2/5] Profiling camera hardware & color spaces ({len(all_files)} clips)...")
-            manifest_path = os.path.join(ai_edits_dir, "keyframe_manifest.json")
+            manifest_path = shared_manifest_path
             if os.path.exists(manifest_path):
                 try:
                     with open(manifest_path, "r", encoding="utf-8") as mf:
@@ -446,13 +501,15 @@ def main():
                         }
         else:
             results = []
-            manifest_path = os.path.join(ai_edits_dir, "keyframe_manifest.json")
+            manifest_path = shared_manifest_path
             if os.path.exists(manifest_path):
                 print(f"[2/5] Found existing keyframe manifest ({manifest_path}), skipping redundant CV re-analysis...")
                 try:
                     with open(manifest_path, "r", encoding="utf-8") as mf:
                         m_data = json.load(mf)
                     for c in m_data.get("clips", []):
+                        if filter_names is not None and c.get("basename") not in filter_names:
+                            continue
                         hw = c.get("hardware_profile", {})
                         color_profiles[c["basename"]] = {
                             "camera": hw.get('device_type', 'Generic'),
@@ -461,8 +518,9 @@ def main():
                             "is_hdr": hw.get('is_hdr', False)
                         }
                         peaks_list = [(p["start_sec"], p["end_sec"], p.get("aesthetic_score") if p.get("aesthetic_score") is not None else 85.0) for p in c.get("candidate_peaks", [])]
+                        resolved_clip = file_map.get(c["basename"], c["filename"])
                         results.append({
-                            "clip_path": c["filename"],
+                            "clip_path": resolved_clip,
                             "filename": c["basename"],
                             "metadata": {"duration": c.get("duration_sec", 0.0), "fps": c.get("fps", 60.0)},
                             "hardware": hw,
@@ -1624,6 +1682,78 @@ def main():
             print("=" * 65 + "\n")
         else:
             serve_preview_studio(proj_dir, port=args.port, open_browser=not args.no_open)
+        return
+
+    # ACTION 19: SERIES (Series & Point-Video Manager)
+    elif args.command == "series":
+        from .series_manager import (
+            init_series, get_series_status, spawn_episode,
+            spawn_point_video, filter_clips_by_tags, render_series_overview_html
+        )
+        root_dir = target_dir or os.getcwd()
+        act = args.series_action
+        if act == "init":
+            res = init_series(
+                root_dir,
+                channel=args.channel,
+                title=args.title,
+                move_raw_clips=not args.no_move_raw,
+            )
+            print(f"[SERIES] Initialized: {res['series_root']}")
+            print(f"  Raw clips moved: {res['raw_clips_moved']} | Total in raw_clips/: {res['raw_clips_total']}")
+            print(f"  Plan: {res['series_plan_path']}")
+        elif act == "status":
+            st = get_series_status(root_dir)
+            print(f"\n[SERIES STATUS] {st['title']} ({st['series_root']})")
+            print(f"  Raw Clips   : {st['raw_clips_count']} ({st['raw_clips_size_gb']} GB)")
+            print(f"  Cataloged   : {st['catalog_clips_count']}")
+            print(f"  Keyframes   : {'READY' if st['keyframe_manifest_exists'] else 'PENDING'} ({st['keyframe_sheets_count']} sheets)")
+            print(f"  Episodes    : {st['episodes_count']}")
+            for ep in st["episodes"]:
+                print(f"    • {ep['id']} ({ep['aspect']}, {ep.get('clip_count', 0)} clips) -> @{ep.get('channel', 'disha')}")
+            print(f"  Point Videos: {st['point_videos_count']}")
+            for pv in st["point_videos"]:
+                print(f"    • {pv['id']} [{pv.get('category')}] -> @{pv.get('target_channel')} (funnel -> {pv.get('funnel_target_episode')})")
+            print()
+        elif act == "spawn_episode":
+            if not args.id:
+                print("[ERROR] --id is required for spawn_episode")
+                sys.exit(1)
+            tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+            clips = filter_clips_by_tags(root_dir, tags) if tags else []
+            meta = spawn_episode(
+                root_dir,
+                episode_id=args.id,
+                title=args.title or "",
+                aspect=args.aspect or "16:9",
+                target_sec=args.target_sec or 720,
+                clips=clips,
+                channel=args.target_channel or args.channel,
+            )
+            print(f"[SERIES] Spawned episode: {meta['id']} ({meta['clip_count']} clips) -> @{meta['channel']}")
+        elif act == "spawn_point":
+            if not args.id:
+                print("[ERROR] --id is required for spawn_point")
+                sys.exit(1)
+            tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+            clips = filter_clips_by_tags(root_dir, tags) if tags else []
+            meta = spawn_point_video(
+                root_dir,
+                point_id=args.id,
+                category=args.category,
+                title=args.title or "",
+                aspect=args.aspect or "9:16",
+                target_sec=args.target_sec or 38,
+                target_channel=args.target_channel,
+                funnel_target_episode=args.funnel_episode,
+                cta_hook=args.cta,
+                filter_tags=tags,
+                clips=clips,
+            )
+            print(f"[SERIES] Spawned point video: {meta['id']} ({meta['clip_count']} clips) -> @{meta['target_channel']} | Funnel: {meta['funnel_mode']} -> {meta['funnel_target_episode']}")
+        elif act == "overview":
+            out = render_series_overview_html(root_dir)
+            print(f"[SERIES] Overview board saved: {out}")
         return
 
 
